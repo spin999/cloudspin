@@ -41,7 +41,7 @@
 | 8 | Prompt injection through logs or repository text | Mark as untrusted, limit size, and keep approvals outside the agent | A8 |
 | 9 | Build script steals credentials | Sandbox without host files, environment, metadata access or cloud login. Its firewall blocks private networks | `sandbox` |
 | 10 | Build output escapes its directory | Path rules in the manifest. Reject symbolic links on disk | Contract, `sandbox`, `artifact` |
-| 11 | Branch or remote name acts as a Git option | Names starting with `-` are rejected. Run Git without a shell | Contract, A5 |
+| 11 | Branch or remote name acts as a Git option | Names starting with `-` are rejected. Run Git without a shell | Contract, `source` |
 | 12 | Secret is committed or published | Scan before committing and before publishing | `artifact`, A6 |
 | 13 | Deployment goes to the wrong account | Pinned account ID is checked before planning and applying | B2 |
 | 14 | Artifact is altered between build and upload | Checksums are verified before upload and after | B4 |

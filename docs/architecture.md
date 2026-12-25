@@ -7,7 +7,7 @@ cmd/getspin          starts the program
    │
    ├── cli           commands, questions, text and JSON output
    ├── bootstrap     chooses the implementation behind each contract
-   │      └── analyzer, build, sandbox, artifact, simulation, and later Git, AWS and state
+   │      └── analyzer, build, sandbox, artifact, simulation, source, and later AWS and state
    │
    └── engine        what an interface can ask for, and what the engine needs
           │
@@ -27,11 +27,12 @@ cmd/getspin          starts the program
 | `sandbox` | Builds a commit in a disposable container | A |
 | `artifact` | Checks build output, and stores it with checksums | A |
 | `build` | Joins the two: from a commit and its configuration to a stored artifact | A |
+| `source` | Finds the commit to deploy, and local work that is not on the branch | A |
 | `secrets` | Recognizes secrets in text | A |
 | `analyzer`, `config`, `workspace` | Reading a project and `getspin.yaml` | A |
 | `command` | Running other programs without a shell | A |
 
-Planned: `source`, `pullrequest` and `mcpserver` (A); `state`, `awscloud`, `infrastructure`, `planner` and `orchestrator` (B). Provider-specific code stays inside `awscloud`.
+Planned: `pullrequest` and `mcpserver` (A); `state`, `awscloud`, `infrastructure`, `planner` and `orchestrator` (B). Provider-specific code stays inside `awscloud`.
 
 ## Rules
 
