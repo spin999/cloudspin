@@ -136,16 +136,3 @@ func TestGenerateRefusesBadAnswersAndProjects(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
-
-func TestLooksSecret(t *testing.T) {
-	for name, value := range map[string]string{
-		"VITE_STRIPE_SECRET": "", "VITE_URL": "https://user:pass@host", "VITE_A": "AKIAABCDEFGHIJKLMNOP", "VITE_B": "sk_live_x",
-	} {
-		if !config.LooksSecret(name, value) {
-			t.Errorf("%s was not flagged", name)
-		}
-	}
-	if config.LooksSecret("VITE_API_URL", "https://api.example.com") {
-		t.Error("a plain URL was flagged")
-	}
-}

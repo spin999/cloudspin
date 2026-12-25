@@ -13,6 +13,7 @@ import (
 
 	"getspin/internal/config"
 	"getspin/internal/domain"
+	"getspin/internal/secrets"
 	"getspin/internal/terminal"
 	"getspin/internal/workspace"
 )
@@ -324,7 +325,7 @@ func (q *questionnaire) confirmPublic(ctx context.Context, env map[string]domain
 		if v := env[name].Value; v != nil {
 			value = *v
 		}
-		if !config.LooksSecret(name, value) {
+		if !secrets.InVariable(name, value) {
 			continue
 		}
 		message := name + " looks like a secret, but anyone will be able to read it on the site."

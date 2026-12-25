@@ -9,4 +9,4 @@ RUN apt-get update \
 RUN npm install --global --force --no-fund --no-audit corepack@0.37.0 bun@1.5.0 \
  && corepack enable \
  && rm -rf /root/.npm
-RUN mkdir /work && chown 1000:1000 /work
+RUN mkdir /work /cache && chown 1000:1000 /work /cache

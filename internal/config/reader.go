@@ -64,6 +64,26 @@ func (s section) text(key string, into *string) {
 	}
 }
 
+func (s section) texts(key string, into *[]string) {
+	node, ok := s.values[key]
+	if !ok {
+		return
+	}
+	node = resolve(node)
+	s.issues.Check(node.Kind == yaml.SequenceNode, s.at(key), "must be a list")
+	if node.Kind != yaml.SequenceNode {
+		return
+	}
+	for _, item := range node.Content {
+		item = resolve(item)
+		isText := item.Kind == yaml.ScalarNode && item.ShortTag() == "!!str"
+		s.issues.Check(isText, s.at(key), "must contain only text")
+		if isText {
+			*into = append(*into, item.Value)
+		}
+	}
+}
+
 func (s section) integer(key string, into *int) {
 	if node, ok := s.values[key]; ok {
 		node = resolve(node)

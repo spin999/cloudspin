@@ -27,8 +27,11 @@ var allowed = map[string][]string{
 	"doctor":     {"command", "config", "domain", "workspace"},
 	"setup":      {"command"},
 	"sandbox":    {"command", "domain"},
+	"secrets":    {},
+	"artifact":   {"domain", "secrets"},
+	"build":      {"artifact", "domain", "sandbox"},
 	"simulation": {"domain", "engine"},
-	"cli":        {"command", "config", "doctor", "domain", "engine", "setup", "terminal", "workspace"},
+	"cli":        {"command", "config", "doctor", "domain", "engine", "secrets", "setup", "terminal", "workspace"},
 	"bootstrap":  {"analyzer", "domain", "engine", "simulation"},
 }
 

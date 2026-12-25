@@ -40,9 +40,9 @@
 | 7 | Approval prompt hides or fakes content | Show the full subject. Strip control characters from untrusted text | A7, A8 |
 | 8 | Prompt injection through logs or repository text | Mark as untrusted, limit size, and keep approvals outside the agent | A8 |
 | 9 | Build script steals credentials | Sandbox without host files, environment, metadata access or cloud login. Its firewall blocks private networks | `sandbox` |
-| 10 | Build output escapes its directory | Path rules in the manifest. Reject symbolic links on disk | Contract, A4 |
+| 10 | Build output escapes its directory | Path rules in the manifest. Reject symbolic links on disk | Contract, `sandbox`, `artifact` |
 | 11 | Branch or remote name acts as a Git option | Names starting with `-` are rejected. Run Git without a shell | Contract, A5 |
-| 12 | Secret is committed or published | Scan before committing and before publishing | A4, A6 |
+| 12 | Secret is committed or published | Scan before committing and before publishing | `artifact`, A6 |
 | 13 | Deployment goes to the wrong account | Pinned account ID is checked before planning and applying | B2 |
 | 14 | Artifact is altered between build and upload | Checksums are verified before upload and after | B4 |
 | 15 | Two deployments collide | Local lock, plus a conditional change of the live release ID | B1, B4 |
@@ -55,6 +55,10 @@
 - An agent with unrestricted shell access can run the CLI as the developer, including `getspin approve`. The plugin should block this, but cannot guarantee it.
 - A dependency's install script has network access and can read a package registry token supplied for installation.
 - The sandbox trusts Docker Hub, Debian and npm when it creates the builder image. The Node.js base is pinned by digest for versions 22, 24 and 26 only, and Debian packages are not pinned. The finished image's digest is part of the build fingerprint.
+- The configuration comes from the repository and may ask for any environment variable except AWS credentials, through `from_env` or `install_secrets`. Review it before deploying a repository you do not trust.
+- Downloaded packages are kept between builds of one project, so a bad dependency can tamper with later builds of that project. Projects never share a cache.
+- The secret scan knows common kinds of secrets only.
+- Submodules and Git LFS files are fetched on the host with the developer's Git login, over https or ssh only.
 - A build may look up names through the local resolver while the network is on, which could carry data out.
 - Containers share a kernel with their host or VM. They reduce the risk from hostile code but do not remove it.
 - The local audit record can be edited by the developer.

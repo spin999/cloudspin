@@ -48,6 +48,8 @@ type Limits struct {
 	DiskBytes      int64
 	InstallTimeout time.Duration
 	BuildTimeout   time.Duration
+	// CacheBytes bounds the downloaded packages that are kept between builds.
+	CacheBytes int64
 	// OutputBytes and OutputFiles bound what is copied to the host.
 	OutputBytes int64
 	OutputFiles int
@@ -58,7 +60,7 @@ func DefaultLimits() Limits {
 	return Limits{
 		MemoryBytes: 4 << 30, CPUs: 4, Processes: 1024, DiskBytes: 10 << 30,
 		InstallTimeout: 10 * time.Minute, BuildTimeout: 15 * time.Minute,
-		OutputBytes: 1 << 30, OutputFiles: 50_000,
+		CacheBytes: 5 << 30, OutputBytes: 1 << 30, OutputFiles: 50_000,
 	}
 }
 
@@ -76,8 +78,13 @@ type Request struct {
 	// Repository is the developer's checkout. It is only read, and only for the commit:
 	// uncommitted files are never built.
 	Repository string
-	// Inputs is what to build. BuilderImageDigest is ignored and filled in by Build.
+	// Remote is where submodules and Git LFS files come from. The default is origin.
+	Remote string
+	// Inputs is what to build, as returned by Prepare.
 	Inputs domain.BuildInputs
+	// InstallSecrets are variables that only the install command receives, such as a
+	// token for a private package registry. They are hidden in the log.
+	InstallSecrets map[string]string
 	// OutputDir must be an empty directory. It receives the untrusted output.
 	OutputDir string
 	// Log receives untrusted text, one line at a time.
@@ -96,42 +103,65 @@ func New(streamer command.Streamer, limits Limits) *Sandbox {
 	return &Sandbox{docker: docker{streamer}, stream: streamer, limits: limits}
 }
 
-// Build builds the commit and copies its output into req.OutputDir. It returns the
-// inputs completed with the image that was used, so that they identify the build.
-func (s *Sandbox) Build(ctx context.Context, req Request) (domain.BuildInputs, error) {
-	inputs := req.Inputs
+// Prepare makes sure that the build environment exists, and returns the inputs completed
+// with its digest. Their fingerprint then identifies the build.
+func (s *Sandbox) Prepare(ctx context.Context, inputs domain.BuildInputs, log func(Stage, string)) (domain.BuildInputs, error) {
+	if log == nil {
+		log = func(Stage, string) {}
+	}
+	if _, err := s.docker.host(ctx); err != nil {
+		return inputs, err
+	}
+	digest, err := s.ensureImage(ctx, inputs.Runtime, log)
+	if err != nil {
+		return inputs, err
+	}
+	inputs.BuilderImageDigest = digest
+	return inputs, inputs.Validate().Err(domain.CodeInvalidInput, "The build")
+}
+
+// Build builds the commit and copies its output into req.OutputDir.
+func (s *Sandbox) Build(ctx context.Context, req Request) error {
 	if entries, err := os.ReadDir(req.OutputDir); err != nil || len(entries) > 0 {
-		return inputs, errors.Join(errors.New("the output directory must exist and be empty"), err)
+		return errors.Join(errors.New("the output directory must exist and be empty"), err)
 	}
 	if req.Log == nil {
 		req.Log = func(Stage, string) {}
 	}
+	if err := req.Inputs.Validate().Err(domain.CodeInvalidInput, "The build"); err != nil {
+		return err
+	}
 	host, err := s.docker.host(ctx)
 	if err != nil {
-		return inputs, err
+		return err
 	}
-	if inputs.BuilderImageDigest, err = s.ensureImage(ctx, inputs.Runtime, req.Log); err != nil {
-		return inputs, err
-	}
-	if err := inputs.Validate().Err(domain.CodeInvalidInput, "The build"); err != nil {
-		return inputs, err
-	}
-
-	checkout, err := s.checkOut(ctx, req.Repository, inputs.CommitSHA)
+	checkout, err := s.checkOut(ctx, req)
 	if err != nil {
-		return inputs, err
+		return err
 	}
 	defer checkout.remove()
 
-	c, err := s.start(ctx, inputs.BuilderImageDigest, host)
+	volume := CacheVolumeName(req.Repository)
+	if err := s.ensureCache(ctx, volume); err != nil {
+		return err
+	}
+	c, err := s.start(ctx, req.Inputs.BuilderImageDigest, volume, host)
 	if err != nil {
-		return inputs, err
+		return err
 	}
-	defer c.remove()
+	// A cache that is too large is dropped. Another build may still be using it, in which
+	// case Docker refuses and the next build tries again.
+	cacheTooLarge := false
+	defer func() {
+		c.remove()
+		if cacheTooLarge {
+			_, _ = s.docker.output(context.WithoutCancel(ctx), "volume", "rm", volume)
+		}
+	}()
 	if err := c.receive(ctx, checkout); err != nil {
-		return inputs, err
+		return err
 	}
-	return inputs, c.build(ctx, req, inputs)
+	return c.build(ctx, req, &cacheTooLarge)
 }
 
 // container is one running build.
@@ -142,7 +172,7 @@ type container struct {
 }
 
 // start returns a container that is running, isolated, and still empty.
-func (s *Sandbox) start(ctx context.Context, image string, host hostInfo) (_ *container, err error) {
+func (s *Sandbox) start(ctx context.Context, image, volume string, host hostInfo) (_ *container, err error) {
 	c := &container{docker: s.docker, limits: s.limits, name: "getspin-build-" + strings.ToLower(rand.Text())}
 	lifetime := s.limits.InstallTimeout + s.limits.BuildTimeout + spareTime
 	// Leave room for the runtime itself, which may be a small virtual machine.
@@ -153,6 +183,7 @@ func (s *Sandbox) start(ctx context.Context, image string, host hostInfo) (_ *co
 		"--user", user, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--memory", fmt.Sprint(memory), "--memory-swap", fmt.Sprint(memory),
 		"--cpus", fmt.Sprint(min(s.limits.CPUs, host.cpus)), "--pids-limit", fmt.Sprint(s.limits.Processes),
+		"--mount", "type=volume,source=" + volume + ",target=" + cacheDir,
 		"--log-driver", "none", "--workdir", workDir,
 		image, "sleep", fmt.Sprint(int(lifetime.Seconds())),
 	}
@@ -202,7 +233,8 @@ func (c *container) receive(ctx context.Context, from *checkout) error {
 	return nil
 }
 
-func (c *container) build(ctx context.Context, req Request, inputs domain.BuildInputs) error {
+func (c *container) build(ctx context.Context, req Request, cacheTooLarge *bool) error {
+	inputs := req.Inputs
 	project := path.Join(workDir, inputs.ProjectRoot)
 	if _, err := c.docker.output(ctx, "exec", c.name, "test", "-d", project); err != nil {
 		if ctx.Err() != nil {
@@ -210,11 +242,16 @@ func (c *container) build(ctx context.Context, req Request, inputs domain.BuildI
 		}
 		return domain.Errorf(domain.CodeInvalidInput, "The commit has no directory %s.", inputs.ProjectRoot)
 	}
-	watched, stop := c.watchDisk(ctx)
+	if len(req.InstallSecrets) > 0 {
+		if err := c.trustRegistryLogin(ctx, project); err != nil {
+			return err
+		}
+	}
+	watched, stop := c.watchDisk(ctx, cacheTooLarge)
 	defer stop()
 
 	steps := []step{
-		{stage: StageInstall, what: "Installing dependencies", command: inputs.Install, timeout: c.limits.InstallTimeout},
+		{stage: StageInstall, what: "Installing dependencies", command: inputs.Install, timeout: c.limits.InstallTimeout, secrets: req.InstallSecrets},
 		{stage: StageBuild, what: "The build", command: inputs.Command, timeout: c.limits.BuildTimeout, offline: inputs.Network == domain.NetworkInstallOnly},
 	}
 	for _, st := range steps {
@@ -226,7 +263,7 @@ func (c *container) build(ctx context.Context, req Request, inputs domain.BuildI
 		if st.command == "" {
 			continue
 		}
-		if err := c.runStep(watched, st, project, inputs.Env, req.Log); err != nil {
+		if err := c.runStep(watched, st, project, req); err != nil {
 			return failure(watched, err)
 		}
 	}
@@ -235,6 +272,18 @@ func (c *container) build(ctx context.Context, req Request, inputs domain.BuildI
 		return failure(watched, sandboxError(ctx, "The build container could not be paused.", err))
 	}
 	return failure(watched, c.copyOutput(watched, project, inputs.Output, req.OutputDir))
+}
+
+// trustRegistryLogin copies the login lines of the project's .npmrc to the build user's
+// own. pnpm does not fill in variables in a committed file, because the file could send
+// them to any registry. Here the developer has named the variables to provide, and install
+// scripts could read them anyway. The lines hold the variables' names, not their values.
+func (c *container) trustRegistryLogin(ctx context.Context, project string) error {
+	const script = `for f in "$1/.npmrc" "$2/.npmrc"; do test -f "$f" && grep -hE '^[[:space:]]*//.*:(_authToken|_auth|_password|username)[[:space:]]*=' "$f"; done > /home/node/.npmrc; true`
+	if _, err := c.docker.output(ctx, "exec", c.name, "sh", "-c", script, "sh", workDir, project); err != nil {
+		return sandboxError(ctx, "The package registry login could not be prepared.", err)
+	}
+	return nil
 }
 
 // failure prefers the reason a context was cancelled, such as a full disk, over the
@@ -252,9 +301,10 @@ type step struct {
 	command string
 	timeout time.Duration
 	offline bool
+	secrets map[string]string
 }
 
-func (c *container) runStep(ctx context.Context, st step, dir string, env map[string]string, log func(Stage, string)) error {
+func (c *container) runStep(ctx context.Context, st step, dir string, req Request) error {
 	limited, cancel := context.WithTimeoutCause(ctx, st.timeout, &domain.Error{
 		Code: domain.CodeBuildFailed, Message: fmt.Sprintf("%s took longer than %s and was stopped.", st.what, st.timeout),
 	})
@@ -262,7 +312,7 @@ func (c *container) runStep(ctx context.Context, st step, dir string, env map[st
 
 	// Declared variables come first, so that a project cannot override what follows.
 	args := []string{"exec", "--workdir", dir}
-	for name, value := range env {
+	for name, value := range req.Inputs.Env {
 		args = append(args, "--env", name+"="+value)
 	}
 	for _, setting := range []string{
@@ -271,11 +321,25 @@ func (c *container) runStep(ctx context.Context, st step, dir string, env map[st
 	} {
 		args = append(args, "--env", setting)
 	}
+	for _, setting := range cacheSettings(st.command) {
+		args = append(args, "--env", setting)
+	}
+	var secrets []string
+	for name := range req.InstallSecrets {
+		// Without a value, docker takes it from its own environment. Later steps get an
+		// empty one, because package managers reject a setting that names a missing variable.
+		if value, given := st.secrets[name]; given {
+			secrets = append(secrets, name+"="+value)
+			args = append(args, "--env", name)
+		} else {
+			args = append(args, "--env", name+"=")
+		}
+	}
 	args = append(args, c.name, "sh", "-c", st.command)
 
-	lines := newLineWriter(func(line string) { log(st.stage, line) })
-	log(st.stage, "$ "+st.command)
-	err := c.docker.stream.Stream(limited, command.Cmd{Program: "docker", Args: args, Stdout: lines, Stderr: lines})
+	lines := newLineWriter(func(line string) { req.Log(st.stage, line) }, req.InstallSecrets)
+	req.Log(st.stage, "$ "+st.command)
+	err := c.docker.stream.Stream(limited, command.Cmd{Program: "docker", Args: args, Env: secrets, Stdout: lines, Stderr: lines})
 	lines.flush()
 	if err == nil {
 		return nil
@@ -301,6 +365,8 @@ func stepError(st step, code int, tail []string) error {
 	case code == killed:
 		e.Message = st.what + " was killed, most likely because it ran out of memory."
 		e.NextStep = "Give the container runtime more memory, or make the build use less."
+	case st.stage == StageInstall && containsAny(output, "E401", "E403", "ERR_PNPM_FETCH_401", "ERR_PNPM_FETCH_403", "401 Unauthorized", "403 Forbidden"):
+		e.NextStep = "A package registry refused access. If a package is private, add the variable that your .npmrc uses for its token to build.install_secrets in " + domain.ConfigFile + "."
 	case st.offline && containsAny(output, "EAI_AGAIN", "ENETUNREACH", "ENOTFOUND", "Could not resolve host", "getaddrinfo"):
 		e.NextStep = "The build tried to use the network, which is off after installing. If it needs to, set build.network to full in " + domain.ConfigFile + "."
 	}
@@ -317,8 +383,9 @@ func containsAny(text string, candidates ...string) bool {
 }
 
 // watchDisk returns a context that is cancelled when the container uses too much disk.
-// Docker has no portable limit for this.
-func (c *container) watchDisk(ctx context.Context) (context.Context, func()) {
+// Docker has no portable limit for this. The first check is made at once, so that a cache
+// that is already too large is noticed even in a short build.
+func (c *container) watchDisk(ctx context.Context, cacheTooLarge *bool) (context.Context, func()) {
 	const interval = 5 * time.Second
 	watched, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})
@@ -326,14 +393,24 @@ func (c *container) watchDisk(ctx context.Context) (context.Context, func()) {
 		defer close(done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		for {
-			select {
-			case <-watched.Done():
-				return
-			case <-ticker.C:
-				if used, err := c.docker.diskUsage(watched, c.name); err == nil && used > c.limits.DiskBytes {
-					cancel(domain.Errorf(domain.CodeBuildFailed, "The build used more than %d GB of disk and was stopped.", c.limits.DiskBytes>>30))
+		for first := true; ; first = false {
+			if !first {
+				select {
+				case <-watched.Done():
+					return
+				case <-ticker.C:
 				}
+			}
+			if used, err := c.docker.diskUsage(watched, c.name); err == nil && used > c.limits.DiskBytes {
+				cancel(domain.Errorf(domain.CodeBuildFailed, "The build used more than %d GB of disk and was stopped.", c.limits.DiskBytes>>30))
+			}
+			used, err := c.cacheUsage(watched)
+			if err != nil || used <= c.limits.CacheBytes {
+				continue
+			}
+			*cacheTooLarge = true
+			if used > 2*c.limits.CacheBytes {
+				cancel(domain.Errorf(domain.CodeBuildFailed, "The build downloaded more than %d GB of packages and was stopped.", 2*c.limits.CacheBytes>>30))
 			}
 		}
 	}()

@@ -12,10 +12,10 @@ check: build
 	go run $(STATICCHECK) ./...
 	go test -race ./...
 
-# Builds in real containers. Run it after changing internal/sandbox. It needs a container
+# Builds in real containers. Run it after changing internal/sandbox or internal/build. It needs a container
 # runtime and an internet connection.
 check-sandbox:
-	GETSPIN_TEST_SANDBOX=1 go test -race -count=1 -parallel 4 ./internal/sandbox
+	GETSPIN_TEST_SANDBOX=1 go test -race -count=1 -parallel 4 ./internal/sandbox ./internal/build
 
 # Rewrites the sample files in testdata after a deliberate contract change.
 samples:

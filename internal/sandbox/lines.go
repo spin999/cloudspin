@@ -16,11 +16,23 @@ const (
 type lineWriter struct {
 	mu      sync.Mutex
 	emit    func(string)
+	hide    *strings.Replacer
 	partial []byte
 	last    []string
 }
 
-func newLineWriter(emit func(string)) *lineWriter { return &lineWriter{emit: emit} }
+const hidden = "[hidden]"
+
+// newLineWriter returns a writer that calls emit for each line, without secrets.
+func newLineWriter(emit func(string), secrets map[string]string) *lineWriter {
+	var pairs []string
+	for _, value := range secrets {
+		if value != "" {
+			pairs = append(pairs, value, hidden)
+		}
+	}
+	return &lineWriter{emit: emit, hide: strings.NewReplacer(pairs...)}
+}
 
 func (w *lineWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
@@ -52,6 +64,7 @@ func (w *lineWriter) end() {
 	if at := strings.LastIndexByte(line, '\r'); at >= 0 {
 		line = line[at+1:]
 	}
+	line = w.hide.Replace(line)
 	w.partial = w.partial[:0]
 	if w.last = append(w.last, line); len(w.last) > tailLines {
 		w.last = w.last[1:]

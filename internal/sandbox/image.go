@@ -51,7 +51,7 @@ func (s *Sandbox) ensureImage(ctx context.Context, runtime string, log func(Stag
 	}
 
 	log(StagePrepare, "Creating the build environment for "+runtime+". This happens once.")
-	lines := newLineWriter(func(line string) { log(StagePrepare, line) })
+	lines := newLineWriter(func(line string) { log(StagePrepare, line) }, nil)
 	err = s.docker.stream.Stream(ctx, command.Cmd{
 		Program: "docker", Args: []string{"build", "--tag", tag, "--build-arg", "BASE=" + base, "-"},
 		Stdin: strings.NewReader(dockerfile), Stdout: lines, Stderr: lines,

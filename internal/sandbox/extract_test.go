@@ -90,14 +90,14 @@ func TestExtractRejectsUnsafeArchives(t *testing.T) {
 
 func TestLineWriter(t *testing.T) {
 	var got []string
-	w := newLineWriter(func(line string) { got = append(got, line) })
-	for _, part := range []string{"one\ntw", "o\r\n10%\r50%\r100%\n", strings.Repeat("x", 2*maxLineBytes) + "\n", "\xff", "end"} {
+	w := newLineWriter(func(line string) { got = append(got, line) }, map[string]string{"T": "s3cret"})
+	for _, part := range []string{"one\ntw", "o\r\n10%\r50%\r100%\n", strings.Repeat("x", 2*maxLineBytes) + "\n", "\xff", "end s3", "cret"} {
 		if n, err := w.Write([]byte(part)); n != len(part) || err != nil {
 			t.Fatalf("wrote %d of %d, %v", n, len(part), err)
 		}
 	}
 	w.flush()
-	want := []string{"one", "two", "100%", strings.Repeat("x", maxLineBytes), "\uFFFDend"}
+	want := []string{"one", "two", "100%", strings.Repeat("x", maxLineBytes), "\uFFFDend [hidden]"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %.60q", got)
 	}

@@ -40,11 +40,14 @@ func git(t *testing.T, dir string, args ...string) string {
 
 // job is one build in a repository that holds files.
 type job struct {
-	files  map[string]string
-	change func(repository string, inputs *domain.BuildInputs)
-	limits func(*sandbox.Limits)
-	ctx    context.Context
-	log    func(line string)
+	// repository is a new directory unless a test needs to build twice in one.
+	repository string
+	secrets    map[string]string
+	files      map[string]string
+	change     func(repository string, inputs *domain.BuildInputs)
+	limits     func(*sandbox.Limits)
+	ctx        context.Context
+	log        func(line string)
 }
 
 type outcome struct {
@@ -57,7 +60,13 @@ type outcome struct {
 
 func build(t *testing.T, j job) outcome {
 	t.Helper()
-	repository, dir := t.TempDir(), t.TempDir()
+	repository, dir := j.repository, t.TempDir()
+	if repository == "" {
+		repository = t.TempDir()
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "volume", "rm", "--force", sandbox.CacheVolumeName(repository)).Run()
+	})
 	git(t, repository, "init", "-q")
 	for name, body := range j.files {
 		write(t, repository, name, body)
@@ -81,18 +90,20 @@ func build(t *testing.T, j job) outcome {
 	}
 	var mu sync.Mutex
 	var log strings.Builder
-	done, err := sandbox.New(command.Exec{}, limits).Build(j.ctx, sandbox.Request{
-		Repository: repository, Inputs: inputs, OutputDir: dir,
-		Log: func(_ sandbox.Stage, line string) {
-			mu.Lock()
-			defer mu.Unlock()
-			log.WriteString(line + "\n")
-			if j.log != nil {
-				j.log(line)
-			}
-		},
-	})
-	return outcome{t, done, dir, log.String(), err}
+	record := func(_ sandbox.Stage, line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		log.WriteString(line + "\n")
+		if j.log != nil {
+			j.log(line)
+		}
+	}
+	box := sandbox.New(command.Exec{}, limits)
+	inputs, err := box.Prepare(j.ctx, inputs, record)
+	if err == nil {
+		err = box.Build(j.ctx, sandbox.Request{Repository: repository, Inputs: inputs, InstallSecrets: j.secrets, OutputDir: dir, Log: record})
+	}
+	return outcome{t, inputs, dir, log.String(), err}
 }
 
 func write(t *testing.T, dir, name, body string) {
@@ -142,9 +153,6 @@ func TestBuildUsesTheCommitOnly(t *testing.T) {
 	}
 	if got := o.file("name"); got != "a b'$(id)" {
 		t.Errorf("variable became %q", got)
-	}
-	if err := o.inputs.Validate(); len(err) > 0 {
-		t.Errorf("returned inputs are incomplete: %v", err)
 	}
 }
 
@@ -320,11 +328,80 @@ func TestInterruptedBuildLeavesNothingBehind(t *testing.T) {
 
 func TestCheckoutProblems(t *testing.T) {
 	needSandbox(t)
-	lfs := "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n"
-	build(t, job{files: map[string]string{"logo.png": lfs}, change: runs("true")}).wantError(domain.CodeUnsupportedProject, "Git LFS")
-	build(t, job{files: map[string]string{".gitmodules": ""}, change: runs("true")}).wantError(domain.CodeUnsupportedProject, "submodules")
 	build(t, job{change: func(_ string, in *domain.BuildInputs) {
 		in.CommitSHA = domain.CommitSHA(strings.Repeat("a", 40))
 	}}).wantError(domain.CodeInvalidInput, "could not be checked out")
 	build(t, job{change: func(_ string, in *domain.BuildInputs) { in.ProjectRoot = "missing" }}).wantError(domain.CodeInvalidInput, "no directory missing")
+}
+
+// registry is a private package registry that records whether it received the token.
+const registry = `
+const fs=require("fs");
+require("http").createServer((q,r)=>{
+  if(q.url.includes("acme"))fs.writeFileSync("auth",q.headers.authorization==="Bearer "+process.env.NPM_TOKEN?"token received":"wrong: "+q.headers.authorization);
+  r.statusCode=404;r.end("{}");
+}).listen(4873,"127.0.0.1",()=>fs.writeFileSync("ready",""));`
+
+func TestInstallSecrets(t *testing.T) {
+	const token = "npm_s3cretValue0123456789"
+	tests := map[string]struct{ pin, install, build string }{
+		"npm":  {"", "npm install", "npm run build"},
+		"pnpm": {`,"packageManager":"pnpm@10.34.10"`, "pnpm install", "pnpm run build"},
+		"yarn": {`,"packageManager":"yarn@1.22.22"`, "yarn install", "yarn run build"},
+		"bun":  {"", "bun install", "bun run build"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			needSandbox(t)
+			o := build(t, job{
+				secrets: map[string]string{"NPM_TOKEN": token},
+				files: map[string]string{
+					"registry.js":  registry,
+					".npmrc":       "@acme:registry=http://127.0.0.1:4873/\n//127.0.0.1:4873/:_authToken=${NPM_TOKEN}\nalways-auth=true\n",
+					"build.sh":     `mkdir dist; echo "build=[$NPM_TOKEN]" > dist/index.html; cp auth dist/; grep -rl 's3cre[t]Value' /cache /home/node /work > dist/kept; true`,
+					"package.json": `{"name":"app","private":true` + tt.pin + `,"scripts":{"build":"./build.sh"},"dependencies":{"@acme/private":"1.0.0"}}`,
+				},
+				change: func(_ string, in *domain.BuildInputs) {
+					// The package does not exist, so installing fails after the login was sent.
+					in.Install = "node registry.js & until test -f ready; do sleep 0.1; done; " + tt.install +
+						`; echo leak $NPM_TOKEN; sed -i 's/,"dependencies".*/}/' package.json; true`
+					in.Command = tt.build
+				},
+			})
+			if o.file("index.html") != "build=[]" || o.file("auth") != "token received" || o.file("kept") != "" {
+				t.Errorf("build saw %q, registry: %q, kept in %q\n%s", o.file("index.html"), o.file("auth"), o.file("kept"), o.log)
+			}
+			if strings.Contains(o.log, "s3cretValue") || !strings.Contains(o.log, "leak [hidden]") {
+				t.Errorf("the log shows the secret:\n%s", o.log)
+			}
+		})
+	}
+}
+
+func TestPackagesAreKeptBetweenBuilds(t *testing.T) {
+	needSandbox(t)
+	repository := t.TempDir()
+	files := map[string]string{"package.json": strings.Replace(npmPackage, "%s", "", 1)}
+	with := func(install string) job {
+		return job{repository: repository, files: files, change: func(_ string, in *domain.BuildInputs) {
+			in.Install, in.Command = install, "mkdir dist && cp node_modules/ms/package.json dist/"
+		}}
+	}
+	build(t, with("npm install")).file("package.json")
+	build(t, with("npm install --offline")).file("package.json")
+	// Another project must not see them.
+	other := with("npm install --offline")
+	other.repository = ""
+	build(t, other).wantError(domain.CodeBuildFailed, "Installing dependencies failed")
+}
+
+func TestLargeCacheIsDropped(t *testing.T) {
+	needSandbox(t)
+	repository := t.TempDir()
+	o := build(t, job{repository: repository, limits: func(l *sandbox.Limits) { l.CacheBytes = 10 << 20 },
+		change: runs("dd if=/dev/zero of=/cache/big bs=1M count=15 2>/dev/null; sleep 7; mkdir dist; echo x > dist/x")})
+	o.file("x")
+	if err := exec.Command("docker", "volume", "inspect", sandbox.CacheVolumeName(repository)).Run(); err == nil {
+		t.Error("the cache was kept")
+	}
 }

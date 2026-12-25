@@ -81,12 +81,13 @@ func decode(r *reader, root *yaml.Node) domain.Config {
 	source.text("branch", &cfg.Source.Branch)
 	source.text("local_changes", (*string)(&cfg.Source.LocalChanges))
 
-	build := top.child("build", "runtime", "install", "command", "output", "network", "env")
+	build := top.child("build", "runtime", "install", "command", "output", "network", "install_secrets", "env")
 	build.text("runtime", &cfg.Build.Runtime)
 	build.text("install", &cfg.Build.Install)
 	build.text("command", &cfg.Build.Command)
 	build.text("output", &cfg.Build.Output)
 	build.text("network", (*string)(&cfg.Build.Network))
+	build.texts("install_secrets", &cfg.Build.InstallSecrets)
 	env := build.child("env")
 	cfg.Build.Env = make(map[string]domain.BuildVariable, len(env.values))
 	for name := range env.values {

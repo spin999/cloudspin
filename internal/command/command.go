@@ -61,9 +61,12 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 // Cmd is a program to run with its input and output connected.
 type Cmd struct {
-	Dir            string
-	Program        string
-	Args           []string
+	Dir     string
+	Program string
+	Args    []string
+	// Env is added to getSpin's own environment. Use it, not Args, for secrets: other
+	// users of the machine can see the arguments of a program.
+	Env            []string
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 }
@@ -91,6 +94,9 @@ const interruptDelay = 5 * time.Second
 func (Exec) Stream(ctx context.Context, c Cmd) error {
 	cmd := exec.CommandContext(ctx, c.Program, c.Args...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Dir, c.Stdin, c.Stdout, c.Stderr
+	if len(c.Env) > 0 {
+		cmd.Env = append(os.Environ(), c.Env...)
+	}
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = interruptDelay
 	err := cmd.Run()

@@ -2,7 +2,7 @@
 
 **Document type:** Product and technical scope\
 **Product:** getSpin\
-**Status:** Individual-developer MVP definition, revision 8\
+**Status:** Individual-developer MVP definition, revision 9\
 **Last updated:** 2026-12-26\
 **Positioning:** AI-assisted, open-source, multi-cloud deployment platform
 
@@ -256,6 +256,7 @@ build:
   command: pnpm build
   output: dist
   network: install_only     # install_only | full
+  install_secrets: [NPM_TOKEN]   # optional, for private packages
   env:
     VITE_API_URL:
       value: https://api.example.com
@@ -278,7 +279,7 @@ releases:
 - It must be committed, because each deployment uses the version in the commit being deployed. On first setup it is therefore a local change, and getSpin offers to open and merge a pull request for it. The first deployment continues after that merge.
 - If the deployed commit has no `getspin.yaml`, deployment stops with an explanation.
 - `account_id` prevents accidental deployment to the wrong account. A mismatch stops the deployment.
-- Secrets and credentials must never appear in it.
+- Secrets and credentials must never appear in it. It may name environment variables, but never AWS credentials.
 - Existing configuration must not be overwritten without approval.
 
 ### 6.3 Build-time environment variables
@@ -424,7 +425,7 @@ The CLI creates the build in its own sandbox: a disposable container on the deve
 - Pass only declared build variables, not the host environment.
 - Block access to cloud metadata endpoints.
 - Apply CPU, memory, process, disk and time limits.
-- Provide private package registry tokens only during dependency installation, and keep them out of layers, caches, logs and artifacts. Install scripts can read such a token, so it should be read-only.
+- Provide private package registry tokens, named in `build.install_secrets`, only during dependency installation, and keep them out of layers, caches, logs and artifacts. Install scripts can read such a token, so it should be read-only.
 - Allow `network: full` only as an explicit setting shown in the plan.
 - If the sandbox is unavailable, stop with setup instructions. Never fall back to building directly on the host.
 
@@ -434,7 +435,7 @@ Containers reduce risk but share a kernel with their host or VM. The documentati
 
 - The output directory must exist, contain files, and include an entry page.
 - Reject symbolic links or paths that escape the output directory.
-- Scan for likely secrets and unexpected source maps before publishing.
+- Scan for likely secrets, and stop when one is found. Leave source map files and repository files such as `getspin.yaml` out of the artifact, and list them. Warn about source maps inside other files.
 - Record a manifest with each file's path, size, checksum and content type.
 - Store the artifact with its commit SHA and build fingerprint.
 
@@ -704,7 +705,7 @@ getspin/
 │   ├── cli/  terminal/  doctor/
 │   ├── analyzer/  config/  workspace/  command/
 │   ├── setup/  sandbox/                  # Container runtime, build sandbox and its image
-│   ├── artifact/                         # Planned: A4
+│   ├── build/  artifact/  secrets/       # From a commit to a checked, stored artifact
 │   ├── source/  pullrequest/             # Planned: A5, A6
 │   ├── mcpserver/                        # Planned: A8
 │   ├── state/  planner/  orchestrator/   # Planned: B1, B5, B6

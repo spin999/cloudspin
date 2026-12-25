@@ -1,0 +1,4 @@
+version: 1
+project: { name: portal, framework: vite }
+build: { runtime: node@24, install: npm ci, command: npm run build, output: dist, install_secrets: [NPM_TOKEN] }
+target: { provider: aws, account_id: "123456789012", region: us-east-1, service: s3-cloudfront, routing: spa }

@@ -68,11 +68,14 @@ type SourceConfig struct {
 type BuildConfig struct {
 	Runtime string `yaml:"runtime"`
 	// Plain HTML sites may have neither an install nor a build command.
-	Install string                   `yaml:"install,omitempty"`
-	Command string                   `yaml:"command,omitempty"`
-	Output  string                   `yaml:"output"`
-	Network NetworkMode              `yaml:"network"`
-	Env     map[string]BuildVariable `yaml:"env"`
+	Install string      `yaml:"install,omitempty"`
+	Command string      `yaml:"command,omitempty"`
+	Output  string      `yaml:"output"`
+	Network NetworkMode `yaml:"network"`
+	// InstallSecrets names variables of the deploying machine that only the install
+	// command receives, such as a token for a private package registry.
+	InstallSecrets []string                 `yaml:"install_secrets,omitempty"`
+	Env            map[string]BuildVariable `yaml:"env"`
 }
 
 // BuildVariable is either a public Value or the name of a variable to read from the
@@ -105,6 +108,13 @@ func DefaultConfig() Config {
 	}
 }
 
+// cloudCredentials may not be named in the configuration. It comes from the repository,
+// which must not be able to ask for the login to the developer's cloud account.
+var cloudCredentials = map[string]bool{
+	"AWS_ACCESS_KEY_ID": true, "AWS_SECRET_ACCESS_KEY": true, "AWS_SESSION_TOKEN": true,
+	"AWS_SECURITY_TOKEN": true, "AWS_CONTAINER_AUTHORIZATION_TOKEN": true,
+}
+
 // Validate returns every problem in the configuration.
 func (c Config) Validate() Issues {
 	var is Issues
@@ -126,6 +136,16 @@ func (c Config) Validate() Issues {
 		is.Check(ValidEnvName(name), path, "must be a variable name")
 		is.Check((v.Value != nil) != (v.FromEnv != ""), path, "needs either value or from_env")
 		is.Check(v.FromEnv == "" || ValidEnvName(v.FromEnv), path+".from_env", "must be a variable name")
+		is.Check(!cloudCredentials[v.FromEnv], path+".from_env", "must not be a cloud credential")
+	}
+	seen := map[string]bool{}
+	for _, name := range c.Build.InstallSecrets {
+		_, public := c.Build.Env[name]
+		is.Check(ValidEnvName(name), "build.install_secrets", "must list variable names")
+		is.Check(!cloudCredentials[name], "build.install_secrets", "must not name a cloud credential")
+		is.Check(!public, "build.install_secrets", "must not name a variable in build.env, which is public")
+		is.Check(!seen[name], "build.install_secrets", "must not repeat a name")
+		seen[name] = true
 	}
 
 	is.Check(c.Target.Provider == ProviderAWS, "target.provider", "must be aws")
