@@ -30,7 +30,7 @@ func (r *runner) rootCommand() *cobra.Command {
 	flags.Bool("json", false, "print one JSON result and never prompt")
 	flags.BoolVar(&r.nonInteractive, "non-interactive", false, "never prompt")
 	root.AddCommand(
-		r.doctorCommand(), r.analyzeCommand(), r.initCommand(), r.connectCommand(),
+		r.setupCommand(), r.doctorCommand(), r.analyzeCommand(), r.initCommand(), r.connectCommand(),
 		r.planCommand(), r.deployCommand(), r.approveCommand(), r.rollbackCommand(), r.destroyCommand(),
 		r.statusCommand(), r.historyCommand(), r.logsCommand(), r.unlockCommand(), r.stateCommand(), r.mcpCommand(),
 	)

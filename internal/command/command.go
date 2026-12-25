@@ -5,6 +5,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"time"
 )
@@ -54,4 +57,51 @@ type limitedBuffer struct {
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	b.kept.Write(p[:min(len(p), b.limit-b.kept.Len())])
 	return len(p), nil
+}
+
+// Cmd is a program to run with its input and output connected.
+type Cmd struct {
+	Dir            string
+	Program        string
+	Args           []string
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+}
+
+// Streamer runs programs that take longer or produce more than Runner allows.
+type Streamer interface {
+	Stream(ctx context.Context, cmd Cmd) error
+}
+
+// ExitError means that the program ran and reported a failure.
+type ExitError struct {
+	Program string
+	Code    int
+}
+
+func (e *ExitError) Error() string {
+	return fmt.Sprintf("%s ended with exit code %d", e.Program, e.Code)
+}
+
+// interruptDelay is how long an interrupted program has to clean up.
+const interruptDelay = 5 * time.Second
+
+// Stream runs until the program ends or ctx is cancelled. It returns an *ExitError when
+// the program reports a failure.
+func (Exec) Stream(ctx context.Context, c Cmd) error {
+	cmd := exec.CommandContext(ctx, c.Program, c.Args...)
+	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Dir, c.Stdin, c.Stdout, c.Stderr
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = interruptDelay
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, exec.ErrNotFound):
+		return ErrNotInstalled
+	case errors.As(err, &exit):
+		return &ExitError{Program: c.Program, Code: exit.ExitCode()}
+	}
+	return err
 }

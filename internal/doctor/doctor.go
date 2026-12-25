@@ -75,9 +75,9 @@ func (d Doctor) container(ctx context.Context, dir string) Check {
 	version, err := d.Runner.Run(ctx, dir, "docker", "info", "--format", "{{.ServerVersion}}")
 	switch {
 	case errors.Is(err, command.ErrNotInstalled):
-		return Check{name, Failed, "Docker is not installed", "Install Docker or a runtime that provides the docker command."}
+		return Check{name, Failed, "Docker is not installed", "Run getspin setup."}
 	case err != nil || strings.TrimSpace(version) == "":
-		return Check{name, Failed, "Docker is installed but not responding", "Start Docker and try again."}
+		return Check{name, Failed, "Docker is installed but not responding", "Run getspin setup."}
 	}
 	return Check{Name: name, Status: OK, Message: "Docker is running"}
 }

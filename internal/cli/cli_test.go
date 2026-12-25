@@ -479,3 +479,45 @@ func TestStateBackupPassphrase(t *testing.T) {
 		t.Error("the passphrase was shown")
 	}
 }
+
+// fakeStreamer records the steps that ran.
+type fakeStreamer struct {
+	ran []string
+	err error
+	do  func()
+}
+
+func (f *fakeStreamer) Stream(_ context.Context, c command.Cmd) error {
+	f.ran = append(f.ran, strings.Join(append([]string{c.Program}, c.Args...), " "))
+	if f.do != nil {
+		f.do()
+	}
+	return f.err
+}
+
+func TestSetupRunsNothingWithoutAgreement(t *testing.T) {
+	stopped := errors.New("not running")
+	runner := fakeRunner{"docker": says("", stopped), "colima": says("1", nil)}
+	steps := &fakeStreamer{}
+	with := func(answers []answer) setup {
+		return setup{answers: answers, change: func(env *cli.Environment) {
+			env.Runner, env.Streamer, env.Platform = runner, steps, "darwin"
+		}}
+	}
+	run(t, with(nil), "setup", "--json").wantError(domain.ExitPrerequisite, domain.CodeSandboxUnavailable)
+	run(t, with([]answer{{"Continue", "no"}}), "setup").wantCode(domain.ExitCancelled).wantErr("Nothing was installed or started")
+	if len(steps.ran) > 0 {
+		t.Fatalf("ran without agreement: %v", steps.ran)
+	}
+	steps.err = &command.ExitError{Program: "colima", Code: 1}
+	run(t, with([]answer{{"Continue", "yes"}}), "setup").wantCode(domain.ExitPrerequisite).wantErr("This step failed: ")
+
+	steps.err, steps.do = nil, func() { runner["docker"] = says("29", nil) }
+	run(t, with([]answer{{"Continue", "yes"}}), "setup").wantCode(0).wantOut("Ready to build")
+	run(t, with([]answer{}), "setup").wantCode(0).wantOut("Ready to build")
+	windows := with(nil)
+	windows.change = func(env *cli.Environment) {
+		env.Runner, env.Platform = fakeRunner{"docker": says("", stopped)}, "windows"
+	}
+	run(t, windows, "setup").wantCode(domain.ExitPrerequisite).wantErr("Next: Open PowerShell").wantErr("\n      Restart")
+}

@@ -27,7 +27,7 @@
 
 ## Threats and controls
 
-"Contract" means `internal/domain` or `internal/engine` already enforces the rule. Everything else is still to be built by the owner shown.
+"Contract" means `internal/domain` or `internal/engine` already enforces the rule. A package name means that package enforces it, with tests. Everything else is still to be built by the owner shown.
 
 | # | Threat | Control | Where |
 |---|---|---|---|
@@ -39,7 +39,7 @@
 | 6 | Script flag approves something risky | The flag works only for routine releases | Contract |
 | 7 | Approval prompt hides or fakes content | Show the full subject. Strip control characters from untrusted text | A7, A8 |
 | 8 | Prompt injection through logs or repository text | Mark as untrusted, limit size, and keep approvals outside the agent | A8 |
-| 9 | Build script steals credentials | Sandbox without host files, environment, metadata access or cloud login | A3 |
+| 9 | Build script steals credentials | Sandbox without host files, environment, metadata access or cloud login. Its firewall blocks private networks | `sandbox` |
 | 10 | Build output escapes its directory | Path rules in the manifest. Reject symbolic links on disk | Contract, A4 |
 | 11 | Branch or remote name acts as a Git option | Names starting with `-` are rejected. Run Git without a shell | Contract, A5 |
 | 12 | Secret is committed or published | Scan before committing and before publishing | A4, A6 |
@@ -54,6 +54,8 @@
 
 - An agent with unrestricted shell access can run the CLI as the developer, including `getspin approve`. The plugin should block this, but cannot guarantee it.
 - A dependency's install script has network access and can read a package registry token supplied for installation.
+- The sandbox trusts Docker Hub, Debian and npm when it creates the builder image. The Node.js base is pinned by digest for versions 22, 24 and 26 only, and Debian packages are not pinned. The finished image's digest is part of the build fingerprint.
+- A build may look up names through the local resolver while the network is on, which could carry data out.
 - Containers share a kernel with their host or VM. They reduce the risk from hostile code but do not remove it.
 - The local audit record can be edited by the developer.
 - Another machine with its own copy of the state is detected only when the live release differs.

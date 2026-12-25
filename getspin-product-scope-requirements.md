@@ -2,7 +2,7 @@
 
 **Document type:** Product and technical scope\
 **Product:** getSpin\
-**Status:** Individual-developer MVP definition, revision 7\
+**Status:** Individual-developer MVP definition, revision 8\
 **Last updated:** 2026-12-26\
 **Positioning:** AI-assisted, open-source, multi-cloud deployment platform
 
@@ -88,6 +88,7 @@ An individual developer who has an application in Git, has or will create a clou
 
 | Command | Purpose |
 |---|---|
+| `getspin setup` | Install or start the container runtime, after showing each command and asking. Never uses administrator rights. On Linux and Windows it gives instructions only. |
 | `getspin doctor` | Check prerequisites. |
 | `getspin init` | Analyze the project and generate `getspin.yaml`. |
 | `getspin analyze` | Print the detected project specification. |
@@ -702,13 +703,13 @@ getspin/
 │   ├── simulation/           # In-memory engine and samples
 │   ├── cli/  terminal/  doctor/
 │   ├── analyzer/  config/  workspace/  command/
-│   ├── sandbox/  artifact/               # Planned: A3, A4
+│   ├── setup/  sandbox/                  # Container runtime, build sandbox and its image
+│   ├── artifact/                         # Planned: A4
 │   ├── source/  pullrequest/             # Planned: A5, A6
 │   ├── mcpserver/                        # Planned: A8
 │   ├── state/  planner/  orchestrator/   # Planned: B1, B5, B6
 │   └── awscloud/  infrastructure/        # Planned: B2 to B4
 ├── plugins/claude-code/      # Planned: A8
-├── images/builder/           # Planned: A3, sandbox image
 ├── testdata/                 # Samples both people build against
 └── docs/
 ```

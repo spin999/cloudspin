@@ -43,6 +43,7 @@ func run() domain.ExitCode {
 		Connect:   func() (engine.Engine, engine.ApprovalAuthority, error) { return bootstrap.New(scenario) },
 		Prompt:    terminal.NewPrompt(os.Stdin, os.Stderr),
 		Runner:    command.Exec{},
+		Streamer:  command.Exec{},
 		Stdout:    os.Stdout,
 		Stderr:    os.Stderr,
 		Dir:       dir,

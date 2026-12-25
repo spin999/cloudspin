@@ -7,7 +7,7 @@ cmd/getspin          starts the program
    │
    ├── cli           commands, questions, text and JSON output
    ├── bootstrap     chooses the implementation behind each contract
-   │      └── analyzer, simulation, and later the sandbox, Git, AWS and state
+   │      └── analyzer, sandbox, simulation, and later Git, AWS and state
    │
    └── engine        what an interface can ask for, and what the engine needs
           │
@@ -23,10 +23,12 @@ cmd/getspin          starts the program
 | `simulation` | In-memory engine that uses the real rules, plus samples | Both |
 | `bootstrap` | The only place that knows what is real, unfinished or simulated | Both |
 | `cli`, `terminal`, `doctor` | The `getspin` command | A |
+| `setup` | Proposes how to get a container runtime | A |
+| `sandbox` | Builds a commit in a disposable container | A |
 | `analyzer`, `config`, `workspace` | Reading a project and `getspin.yaml` | A |
 | `command` | Running other programs without a shell | A |
 
-Planned: `sandbox`, `artifact`, `source`, `pullrequest` and `mcpserver` (A); `state`, `awscloud`, `infrastructure`, `planner` and `orchestrator` (B). Provider-specific code stays inside `awscloud`.
+Planned: `artifact`, `source`, `pullrequest` and `mcpserver` (A); `state`, `awscloud`, `infrastructure`, `planner` and `orchestrator` (B). Provider-specific code stays inside `awscloud`.
 
 ## Rules
 

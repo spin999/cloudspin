@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"getspin/internal/command"
@@ -37,6 +38,8 @@ type Environment struct {
 	Connect func() (engine.Engine, engine.ApprovalAuthority, error)
 	Prompt  Prompter
 	Runner  command.Runner
+	// Streamer runs setup steps, whose output the developer sees.
+	Streamer command.Streamer
 
 	// Stdout receives only the result. Progress, questions and errors go to Stderr.
 	Stdout, Stderr io.Writer
@@ -195,7 +198,13 @@ func (r *runner) report(ctx context.Context, err error) domain.ExitCode {
 	}
 	fmt.Fprintf(r.env.Stderr, "Error: %s\n", terminal.Clean(known.Message))
 	if known.NextStep != "" {
-		fmt.Fprintf(r.env.Stderr, "Next: %s\n", terminal.Clean(known.NextStep))
+		for i, line := range strings.Split(known.NextStep, "\n") {
+			label := "Next: "
+			if i > 0 {
+				label = "      "
+			}
+			fmt.Fprintf(r.env.Stderr, "%s%s\n", label, terminal.Clean(line))
+		}
 	}
 	return known.Code.ExitCode()
 }
