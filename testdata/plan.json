@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "planId": "plan_sample0001",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "kind": "infrastructure",
+  "project": "my-frontend",
+  "environment": "production",
+  "target": {
+    "provider": "aws",
+    "accountId": "123456789012",
+    "region": "ap-south-1"
+  },
+  "source": {
+    "repository": "github.com/owner/my-frontend",
+    "branch": "main",
+    "commit": {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "subject": "Add banner"
+    },
+    "commitsSinceLive": [],
+    "excludedChanges": [],
+    "redeploysRolledBackCommit": false
+  },
+  "artifact": {
+    "checksum": "3cb3ad7ca4cd6944b9b80b0f3c5fff754b8f9bf316c3f6757a91f19298b8dc70",
+    "buildFingerprint": "e178fdb142804b1287d9974ae92b7b316c3cfd2cead2b741f1693287788fd28a",
+    "fileCount": 4,
+    "totalSize": 455,
+    "network": "install_only"
+  },
+  "resources": [
+    {
+      "address": "module.site.aws_s3_bucket.site",
+      "type": "aws_s3_bucket",
+      "action": "create"
+    },
+    {
+      "address": "module.site.aws_cloudfront_distribution.site",
+      "type": "aws_cloudfront_distribution",
+      "action": "create"
+    }
+  ],
+  "infrastructurePlanHash": "0acde3a9339bd94487d4b9e4db6f7c46bac0d0b57cfc901b7d62033972df9c58",
+  "requiredPermissions": [
+    "s3:CreateBucket",
+    "cloudfront:CreateDistribution"
+  ],
+  "missingPermissions": [],
+  "warnings": [],
+  "cost": {
+    "available": false,
+    "reason": "Sample plan"
+  }
+}

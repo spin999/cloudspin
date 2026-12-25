@@ -1,0 +1,59 @@
+# getSpin threat model
+
+**Status:** Draft. Needs review by both people (contract S7).
+
+- [ ] Reviewed by Person A
+- [ ] Reviewed by Person B
+
+## What we protect
+
+1. The developer's cloud account and login.
+2. The live site: what it serves, and whether it is up.
+3. The developer's source code, Git history and working files.
+4. Local state, which is needed to manage the infrastructure safely.
+5. The developer's approval, which must mean what they saw.
+
+## Who and what we trust
+
+| Actor or input | Trust |
+|---|---|
+| The developer at a terminal or client prompt | Trusted to approve |
+| getSpin core and its pinned tools | Trusted |
+| AI agent | May request actions. Never trusted to approve them |
+| Repository content, dependencies and build scripts | Untrusted |
+| Build logs, commit messages, branch names and pull request text | Untrusted text |
+| Git host and AWS APIs | Trusted for their own data over TLS |
+| Other software running as the developer | Out of scope: it already has the developer's access |
+
+## Threats and controls
+
+"Contract" means `internal/domain` or `internal/engine` already enforces the rule. Everything else is still to be built by the owner shown.
+
+| # | Threat | Control | Where |
+|---|---|---|---|
+| 1 | Agent approves its own action | No operation accepts an approval as input. Unknown fields are rejected | Contract |
+| 2 | Agent obtains the approval interface | `ApprovalAuthority` is never exposed as an MCP tool | A8 |
+| 3 | Plan changes after approval | Approval covers a hash of every plan field | Contract |
+| 4 | Approval is reused or kept for later | Single use, at most one hour. Marking it used must be atomic | Contract, B5 |
+| 5 | Files change after a pull request is approved | Approval covers the diff hash, and the merge covers the head commit | Contract, A6 |
+| 6 | Script flag approves something risky | The flag works only for routine releases | Contract |
+| 7 | Approval prompt hides or fakes content | Show the full subject. Strip control characters from untrusted text | A7, A8 |
+| 8 | Prompt injection through logs or repository text | Mark as untrusted, limit size, and keep approvals outside the agent | A8 |
+| 9 | Build script steals credentials | Sandbox without host files, environment, metadata access or cloud login | A3 |
+| 10 | Build output escapes its directory | Path rules in the manifest. Reject symbolic links on disk | Contract, A4 |
+| 11 | Branch or remote name acts as a Git option | Names starting with `-` are rejected. Run Git without a shell | Contract, A5 |
+| 12 | Secret is committed or published | Scan before committing and before publishing | A4, A6 |
+| 13 | Deployment goes to the wrong account | Pinned account ID is checked before planning and applying | B2 |
+| 14 | Artifact is altered between build and upload | Checksums are verified before upload and after | B4 |
+| 15 | Two deployments collide | Local lock, plus a conditional change of the live release ID | B1, B4 |
+| 16 | State is stolen or lost | Owner-only permissions and encrypted export | B1, B8 |
+| 17 | Tampered OpenTofu, provider or builder image | Pinned versions with verified checksums | A3, B3 |
+| 18 | Errors leak secrets | Redact before creating an error or log line | A and B |
+
+## Accepted risks
+
+- An agent with unrestricted shell access can run the CLI as the developer, including `getspin approve`. The plugin should block this, but cannot guarantee it.
+- A dependency's install script has network access and can read a package registry token supplied for installation.
+- Containers share a kernel with their host or VM. They reduce the risk from hostile code but do not remove it.
+- The local audit record can be edited by the developer.
+- Another machine with its own copy of the state is detected only when the live release differs.

@@ -1,0 +1,60 @@
+# getSpin
+
+From code to cloud, in one conversation. getSpin builds an application in a sandbox on your machine and deploys it to your own cloud account.
+
+**Status:** Early development. Project analysis, `getspin init` and `getspin doctor` work. Nothing can be deployed yet; the other commands run only as a simulation.
+
+- [Requirements](getspin-product-scope-requirements.md), including the two-person work split
+- [Architecture](docs/architecture.md) and coding rules
+- [Threat model](docs/threat-model.md)
+
+## Develop
+
+Requires Go 1.27 or later.
+
+```bash
+make build     # creates bin/getspin
+make check     # format, vet, static analysis, and tests with the race detector
+```
+
+To try unfinished commands without Git or AWS, set `GETSPIN_SIMULATE` to `success`, `release`, `local-changes`, `branch-moved` or `verification-fails`:
+
+```bash
+GETSPIN_SIMULATE=local-changes bin/getspin deploy
+```
+
+Simulated runs always say so. Without the variable, unfinished commands fail.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success, or waiting for a pull request the developer chose to merge themselves |
+| 1 | Internal error |
+| 2 | Invalid input or configuration |
+| 3 | Missing prerequisite |
+| 4 | Cloud login or permissions |
+| 5 | Source control |
+| 6 | Build |
+| 7 | Approval needed |
+| 8 | Deployment failed |
+| 9 | Local state or lock |
+| 10 | Outcome unknown, needs attention |
+| 130 | Cancelled by the developer |
+
+## Shared contracts
+
+Both people review every change to these.
+
+| ID | Contract | Files in `internal/` | Sample or fake |
+|---|---|---|---|
+| S1 | Configuration and project specification | `domain/config.go`, `domain/project.go` | `testdata/config/` |
+| S2 | Build artifact | `domain/artifact.go` | `testdata/artifact/` |
+| S3 | Core functions | `engine/` | `simulation.New()` |
+| S4 | Plan and approval | `domain/plan.go`, `domain/approval.go` | `testdata/plan.json`, `testdata/approval.json` |
+| S5 | Source checks | `domain/source.go`, `engine.SourceChecks` | `simulation.Source` |
+| S6 | Lifecycle and errors | `domain/lifecycle.go`, `domain/errors.go` | |
+
+After a deliberate contract change, run `make samples`.
+
+**Person A** can build the CLI and MCP server against `simulation.New()`. **Person B** can publish `testdata/artifact` and build the orchestrator against `simulation.Source`.

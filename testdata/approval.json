@@ -1,0 +1,7 @@
+{
+  "approvalId": "apr_sample0001",
+  "subjectHash": "f2780c230531e34877b8348473e9e42dd419f64901562d72f634dc280af3289f",
+  "method": "terminal",
+  "approvedAt": "2026-01-01T00:00:00Z",
+  "expiresAt": "2026-01-01T01:00:00Z"
+}

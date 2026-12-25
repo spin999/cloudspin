@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Checksums in testdata cover these files byte for byte.
+testdata/artifact/dist/** -text

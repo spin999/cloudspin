@@ -1,0 +1,34 @@
+version: 1
+
+project:
+  name: my-frontend
+  root: .
+  framework: vite
+
+source:
+  remote: origin
+  branch: main
+  local_changes: ask        # ask | ignore | fail
+
+build:
+  runtime: node@22
+  install: pnpm install --frozen-lockfile
+  command: pnpm build
+  output: dist
+  network: install_only     # install_only | full
+  env:
+    VITE_API_URL:
+      value: https://api.example.com
+    VITE_RELEASE_CHANNEL:
+      from_env: RELEASE_CHANNEL
+
+target:
+  provider: aws
+  account_id: "123456789012"
+  region: ap-south-1
+  secret_access_key: nope
+  service: s3-cloudfront
+  routing: spa              # spa | multi_page
+
+releases:
+  retain: 10

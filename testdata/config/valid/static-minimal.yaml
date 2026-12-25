@@ -1,0 +1,4 @@
+version: 1
+project: { name: landing, framework: static }
+build: { runtime: node@22, output: . }
+target: { provider: aws, account_id: "123456789012", region: us-east-1, service: s3-cloudfront, routing: multi_page }
