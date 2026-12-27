@@ -1,0 +1,38 @@
+import cf from 'cloudfront';
+
+const kvs = cf.kvs('${kvs_id}');
+const routing = '${routing}';
+const hashed = /^\/assets\/(?:.*[-.])?([A-Za-z0-9_-]{8})\.[a-z0-9]+$/;
+const ordinary = /^(?:[A-Z]?[a-z_-]+|[A-Z]+|)[0-9]*$/;
+
+function page(uri) {
+  const last = uri.slice(uri.lastIndexOf('/') + 1);
+  if (routing === 'spa') {
+    return last === '' || last.indexOf('.') === -1 ? '/index.html' : uri;
+  }
+  if (last === '') {
+    return uri + 'index.html';
+  }
+  return last.indexOf('.') === -1 ? uri + '/index.html' : uri;
+}
+
+function isHashed(uri) {
+  if (uri.endsWith('.html')) {
+    return false;
+  }
+  const match = uri.match(hashed);
+  return match !== null && !ordinary.test(match[1]);
+}
+
+async function handler(event) {
+  const request = event.request;
+  let live;
+  try {
+    live = await kvs.get('live_release');
+  } catch (e) {
+    return { statusCode: 503, statusDescription: 'Service Unavailable' };
+  }
+  const uri = page(request.uri);
+  request.uri = isHashed(uri) ? '/shared' + uri : '/releases/' + live + uri;
+  return request;
+}
