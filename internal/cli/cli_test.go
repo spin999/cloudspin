@@ -277,12 +277,12 @@ type abandoned struct {
 	decisions *[]engine.BranchDecision
 }
 
-func (a abandoned) ResolveBranchMove(ctx context.Context, id domain.DeploymentID, d engine.BranchDecision) (domain.DeploymentStatus, error) {
+func (a abandoned) ResolveBranchMove(ctx context.Context, projectRoot string, id domain.DeploymentID, d engine.BranchDecision) (domain.DeploymentStatus, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.DeploymentStatus{}, err
 	}
 	*a.decisions = append(*a.decisions, d)
-	return a.Engine.ResolveBranchMove(ctx, id, d)
+	return a.Engine.ResolveBranchMove(ctx, projectRoot, id, d)
 }
 
 func TestStoppingAtAMovedBranchCancelsTheDeployment(t *testing.T) {

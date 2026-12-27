@@ -40,7 +40,7 @@ func approved[T any](t *testing.T, e *simulation.Engine, run func() (T, error)) 
 	if !ok {
 		t.Fatal("the error carries no request")
 	}
-	must(e.Approvals.Approve(t.Context(), request.RequestID, domain.ApprovedInTerminal))(t)
+	must(e.Approvals.Approve(t.Context(), root, request.RequestID, domain.ApprovedInTerminal))(t)
 	return must(run())(t)
 }
 
@@ -48,7 +48,7 @@ func follow(t *testing.T, e *simulation.Engine, id domain.DeploymentID, until do
 	t.Helper()
 	var states []domain.State
 	for range 12 {
-		status := must(e.DeploymentStatus(t.Context(), id))(t)
+		status := must(e.DeploymentStatus(t.Context(), root, id))(t)
 		states = append(states, status.State)
 		if status.State == until {
 			return states
@@ -63,7 +63,9 @@ func started(t *testing.T, options simulation.Options) (*simulation.Engine, doma
 	e := simulation.New(options)
 	id := must(e.CreatePlan(t.Context(), engine.CreatePlanInput{SourceInput: engine.SourceInput{ProjectRoot: root}}))(t)
 	follow(t, e, id, domain.StatePlanned)
-	approved(t, e, func() (domain.DeploymentID, error) { return e.StartDeployment(t.Context(), simulation.SamplePlanID) })
+	approved(t, e, func() (domain.DeploymentID, error) {
+		return e.StartDeployment(t.Context(), root, simulation.SamplePlanID)
+	})
 	return e, id
 }
 
@@ -97,7 +99,7 @@ func TestMovedBranchWaitsForADecision(t *testing.T) {
 	e, id := started(t, simulation.Options{Source: source})
 	follow(t, e, id, domain.StateAwaitingDecision)
 	status := approved(t, e, func() (domain.DeploymentStatus, error) {
-		return e.ResolveBranchMove(t.Context(), id, engine.PublishApproved)
+		return e.ResolveBranchMove(t.Context(), root, id, engine.PublishApproved)
 	})
 	if status.State != domain.StatePublishing || status.BranchCheck != nil {
 		t.Errorf("got %+v", status)
@@ -105,7 +107,7 @@ func TestMovedBranchWaitsForADecision(t *testing.T) {
 
 	e, id = started(t, simulation.Options{Source: source})
 	follow(t, e, id, domain.StateAwaitingDecision)
-	if status := must(e.ResolveBranchMove(t.Context(), id, engine.Rebuild))(t); status.State != domain.StateCancelled {
+	if status := must(e.ResolveBranchMove(t.Context(), root, id, engine.Rebuild))(t); status.State != domain.StateCancelled {
 		t.Errorf("got %s", status.State)
 	}
 }
@@ -165,7 +167,7 @@ func TestApprovalsAreUsedOnceAndExpire(t *testing.T) {
 	wantCode(t, err, domain.CodeApprovalUsed)
 
 	request, _ := domain.PendingApproval(err)
-	must(e.Approvals.Approve(t.Context(), request.RequestID, domain.ApprovedInTerminal))(t)
+	must(e.Approvals.Approve(t.Context(), root, request.RequestID, domain.ApprovedInTerminal))(t)
 	now = now.Add(domain.ApprovalLifetime)
 	_, err = destroy()
 	wantCode(t, err, domain.CodeApprovalExpired)
@@ -184,7 +186,23 @@ func TestInputsAreValidated(t *testing.T) {
 			return err
 		},
 		"log limit": func() error {
-			_, err := e.DeploymentLogs(ctx, engine.LogsInput{DeploymentID: "dep_00000001"})
+			_, err := e.DeploymentLogs(ctx, engine.LogsInput{ProjectRoot: root, DeploymentID: "dep_00000001"})
+			return err
+		},
+		"logs root": func() error {
+			_, err := e.DeploymentLogs(ctx, engine.LogsInput{ProjectRoot: "relative", DeploymentID: "dep_00000001", Limit: 1})
+			return err
+		},
+		"plan root":   func() error { _, err := e.Plan(ctx, "relative", simulation.SamplePlanID); return err },
+		"start root":  func() error { _, err := e.StartDeployment(ctx, "relative", simulation.SamplePlanID); return err },
+		"status root": func() error { _, err := e.DeploymentStatus(ctx, "relative", "dep_00000001"); return err },
+		"branch move root": func() error {
+			_, err := e.ResolveBranchMove(ctx, "relative", "dep_00000001", engine.Rebuild)
+			return err
+		},
+		"request root": func() error { _, err := e.Approvals.Request(ctx, "relative", "req_000001"); return err },
+		"approve root": func() error {
+			_, err := e.Approvals.Approve(ctx, "relative", "req_000001", domain.ApprovedInTerminal)
 			return err
 		},
 		"passphrase": func() error {

@@ -78,6 +78,7 @@ func (r *runner) logsCommand() *cobra.Command {
 	in := engine.LogsInput{Limit: 200}
 	cmd := r.newCommand("logs <deployment-id>", "Show build and deployment logs", cobra.ExactArgs(1),
 		func(ctx context.Context, s *session, args []string) (result, error) {
+			in.ProjectRoot = s.root
 			in.DeploymentID = domain.DeploymentID(args[0])
 			if err := in.Validate(); err != nil {
 				return result{}, err

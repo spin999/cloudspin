@@ -2,8 +2,8 @@
 
 **Document type:** Product and technical scope\
 **Product:** getSpin\
-**Status:** Individual-developer MVP definition, revision 10\
-**Last updated:** 2026-12-26\
+**Status:** Individual-developer MVP definition, revision 11\
+**Last updated:** 2026-12-27\
 **Positioning:** AI-assisted, open-source, multi-cloud deployment platform
 
 In this document, **must** marks a requirement and **should** marks a strong default that needs a reason to break. "The developer" is the person deploying. "The agent" is Claude Code or another AI client. The **deployment branch** is the branch the developer chooses to deploy; `main` is the default.
@@ -436,7 +436,7 @@ Containers reduce risk but share a kernel with their host or VM. The documentati
 - The output directory must exist, contain files, and include an entry page.
 - Reject symbolic links or paths that escape the output directory.
 - Scan for likely secrets, and stop when one is found. Leave source map files and repository files such as `getspin.yaml` out of the artifact, and list them. Warn about source maps inside other files.
-- Record a manifest with each file's path, size, checksum and content type.
+- Record a manifest with each file's path, size, checksum and content type, and whether the file's name contains a content hash.
 - Store the artifact with its commit SHA and build fingerprint.
 
 ---
@@ -453,7 +453,7 @@ State is kept on the developer's laptop, so no extra cloud resources are needed 
 | Release, deployment and audit records | Laptop (SQLite) |
 | Deployment lock | Laptop |
 | Build logs and saved plans | Laptop |
-| Release files and live release ID | Developer's cloud account, because the website is served from them |
+| Release files, release manifests and live release ID | Developer's cloud account, because the website is served from them. Files with content hashes in their names are shared between releases (section 11.3) |
 | Project configuration | `getspin.yaml` in Git |
 
 Local data lives in a getSpin directory in the developer's home folder, outside the repository, with a separate area for each project, cloud account and environment. It must be readable only by the developer. Saved plans can contain sensitive values and must be deleted after use or expiry.
@@ -508,8 +508,8 @@ Cloud identity and permissions are checked before building, so a login problem d
 | Build fails | Stop. Nothing in the cloud changes. |
 | Cloud session expires | Pause, ask the developer to log in, then resume from the last safe stage. |
 | Provisioning partly fails | Keep the state, report what exists, and produce a new plan on retry. |
-| Upload is interrupted | Resume using checksums. The live site is unaffected. |
-| Publish request times out | Read the actual live pointer before deciding what happened. |
+| Upload is interrupted | Resume using checksums: objects that already match are kept, and nothing is overwritten. The live site is unaffected. |
+| Publish request times out or fails | Read the actual live pointer before deciding what happened. If it is the new release, publishing succeeded. If it is neither the new nor the expected release, stop as in section 9.3. Otherwise retry. |
 | Verification fails | Restore the previous release and verify it. |
 | First deployment fails verification | Mark it failed, keep the resources, and offer retry or destroy. |
 | Machine shuts down mid-deployment | On the next run, reconcile with provider state, then resume or clean up. |
@@ -551,7 +551,7 @@ If only a new release is being published, the plan should be a short summary wit
 
 ### 10.3 Destroy
 
-`destroy` shows every resource and release that will be removed and requires the developer to type the project name. It deletes only resources recorded in state. Local state is archived after a successful destroy, and the audit record is kept.
+`destroy` shows every resource and release that will be removed and requires the developer to type the project name. It deletes only resources recorded in state, including every release, its manifest and the shared files of section 11.3. Local state is archived after a successful destroy, and the audit record is kept.
 
 ---
 
@@ -570,27 +570,30 @@ Visitor --HTTPS--> CloudFront --> CloudFront Function --> S3 (private)
 ```
 
 - A private S3 bucket with blocked public access and encryption, readable only by its CloudFront distribution through origin access control.
-- A CloudFront distribution with HTTPS redirect, a modern TLS policy, compression and security headers.
+- A CloudFront distribution with HTTPS redirect, compression and security headers.
 - A CloudFront Function that maps each request to the live release and handles routing.
-- A CloudFront KeyValueStore holding the live release ID.
+- A CloudFront KeyValueStore holding only the live release ID. Its version check covers the whole store, so any other key would weaken the conditional write in section 11.2.
 
-The CloudFront domain provides HTTPS immediately. Access logs and a web application firewall are optional because they add cost.
+The CloudFront domain provides HTTPS immediately. Its default certificate fixes the minimum TLS version at 1.0; a modern minimum TLS policy needs the certificate of a custom domain (section 11.7). Access logs and a web application firewall are optional because they add cost.
 
 ### 11.2 Publishing
 
-1. Upload files to a new `releases/<release-id>/` directory. Existing releases are never modified.
+1. Upload files with content hashes in their names to `shared/<path>`, and every other file to a new `releases/<release-id>/` directory. Every object is written only if it does not exist yet. If it exists with the same checksum it is kept; if it exists with a different checksum, publishing stops. Existing releases and shared files are never modified.
 2. Verify that every uploaded object matches the manifest.
-3. Change the live release ID with a conditional write. This single change publishes the release.
-4. Verify through the public URL.
+3. Write the release manifest to `manifests/<release-id>.json`, last. A release without a manifest is incomplete and must never become live.
+4. Change the live release ID with a conditional write. This single change publishes the release.
+5. Verify through the public URL.
 
-CloudFront locations may take a short time to see the change, so visitors can briefly receive either release. Each response must come from a complete release.
+CloudFront locations take a short time to see the change, so visitors can briefly receive either release. In the phase 0 prototype this took 18 to 56 seconds. Each response must come from a complete release.
 
 ### 11.3 Caching and open browser tabs
 
 - Entry pages are revalidated by browsers on each visit.
 - Files with content hashes in their names are cached long-term.
 - The release directory is part of the CDN cache key, so publishing and rollback need no cache invalidation.
-- A browser tab opened before a deployment may still request older hashed files. These must stay available for as long as their release is retained, for example through a shared, content-addressed asset path.
+- A browser tab opened before a deployment may still request older hashed files. These live in `shared/<path>`, and the CloudFront Function sends every hashed path there, so they stay available for as long as any retained release lists them. A file whose name contains a content hash never changes content, so one copy serves every release.
+- The function must decide which paths are hashed exactly as the artifact manifest does (section 8.3). The rule is generated from one source for the project's framework, never copied by hand.
+- An old tab receives only its hashed files from its own release. Other files, such as those from `public/`, come from the live release.
 
 ### 11.4 Routing
 
@@ -599,7 +602,7 @@ CloudFront locations may take a short time to see the change, so visitors can br
 
 ### 11.5 Verification
 
-getSpin verifies through the public URL that the site responds over HTTPS, the served release ID is the expected one, the entry page and its main assets load with the correct content types, and routing works. It retries within a time limit to allow for propagation. Verification runs from the developer's machine and does not prove availability in every region.
+getSpin verifies through the public URL that the site responds over HTTPS, the served release ID is the expected one, the entry page and its main assets load with the correct content types, and routing works. It polls until the expected release is served consistently, within a time limit, because propagation takes up to about a minute. Verification runs from the developer's machine and does not prove availability in every region.
 
 ### 11.6 Permissions
 
@@ -618,7 +621,7 @@ Custom domains follow the MVP. They require proof of domain ownership, a certifi
 
 ## 12. Rollback and retention
 
-- Rollback restores a retained, previously verified release by changing the live release ID. It does not rebuild, change Git or change infrastructure.
+- Rollback restores a retained, previously verified release by changing the live release ID. It does not rebuild, change Git or change infrastructure. A release without a manifest in the cloud cannot be restored.
 - The default target is the previous successful release. The developer may choose any retained one.
 - Rollback requires confirmation, takes the deployment lock, and is verified and recorded like a deployment.
 - The release being replaced is marked `rolled_back`.
@@ -626,6 +629,7 @@ Custom domains follow the MVP. They require proof of domain ownership, a certifi
 - `status` must show when the live release is older than the deployment branch because of a rollback.
 - The newest 10 successful releases are kept by default. The live release and its predecessor are never deleted.
 - Cleanup runs only after a successful deployment. A cleanup failure does not fail the deployment.
+- Cleanup deletes a shared file only when no retained release's manifest lists it, and holds the deployment lock, because a publish may reuse a shared file that no retained release lists yet.
 
 ---
 
@@ -712,6 +716,7 @@ getspin/
 │   ├── state/  planner/  orchestrator/   # Planned: B1, B5, B6
 │   └── awscloud/  infrastructure/        # Planned: B2 to B4
 ├── plugins/claude-code/      # Planned: A8
+├── prototype/aws-release/    # Phase 0 AWS prototype; findings in docs/aws-prototype.md
 ├── testdata/                 # Samples both people build against
 └── docs/
 ```
@@ -880,7 +885,6 @@ Possible later capabilities include remote shared state, shared projects, SSO, r
 - Which open-source license and contribution model to adopt.
 - Which container runtimes to support officially besides Docker.
 - How to source pricing data for estimates.
-- The exact format of the shared asset path in section 11.3.
 - Whether to add an operating-system confirmation, such as Touch ID, for approvals.
 
 ---

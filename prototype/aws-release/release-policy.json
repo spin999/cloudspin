@@ -1,0 +1,33 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadAndWriteReleaseFiles",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject"],
+      "Resource": [
+        "arn:aws:s3:::BUCKET/releases/*",
+        "arn:aws:s3:::BUCKET/shared/*"
+      ]
+    },
+    {
+      "Sid": "ListReleaseFiles",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::BUCKET",
+      "Condition": {
+        "StringLike": { "s3:prefix": ["releases/*", "shared/*"] }
+      }
+    },
+    {
+      "Sid": "SwitchLiveRelease",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront-keyvaluestore:DescribeKeyValueStore",
+        "cloudfront-keyvaluestore:GetKey",
+        "cloudfront-keyvaluestore:PutKey"
+      ],
+      "Resource": "arn:aws:cloudfront::ACCOUNT_ID:key-value-store/KVS_ID"
+    }
+  ]
+}

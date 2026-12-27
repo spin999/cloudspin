@@ -80,7 +80,7 @@ func (d *deployment) planOnly(ctx context.Context) (result, error) {
 	if planned.State == domain.StateNoChange {
 		return deployed(planned), nil
 	}
-	plan, err := d.engine.Plan(ctx, planned.PlanID)
+	plan, err := d.engine.Plan(ctx, d.root, planned.PlanID)
 	return result{
 		data: map[string]any{"result": "planned", "plan": plan},
 		text: fmt.Sprintf("%s\n\nTo deploy it: getspin deploy --plan %s", renderPlan(plan), plan.PlanID),
@@ -120,7 +120,7 @@ func (d *deployment) createPlan(ctx context.Context) (domain.DeploymentStatus, e
 
 // deployPlan reports rebuild when the branch moved and the developer wants the new commit.
 func (d *deployment) deployPlan(ctx context.Context, planID domain.PlanID) (status domain.DeploymentStatus, rebuild bool, err error) {
-	id, err := withApproval(ctx, d.session, d.approveRelease, func() (domain.DeploymentID, error) { return d.engine.StartDeployment(ctx, planID) })
+	id, err := withApproval(ctx, d.session, d.approveRelease, func() (domain.DeploymentID, error) { return d.engine.StartDeployment(ctx, d.root, planID) })
 	if err != nil {
 		return status, false, err
 	}
@@ -141,7 +141,7 @@ func (d *deployment) deployPlan(ctx context.Context, planID domain.PlanID) (stat
 func (s *session) follow(ctx context.Context, id domain.DeploymentID, until ...domain.State) (domain.DeploymentStatus, error) {
 	var shown domain.State
 	for {
-		status, err := s.engine.DeploymentStatus(ctx, id)
+		status, err := s.engine.DeploymentStatus(ctx, s.root, id)
 		if err != nil {
 			return status, err
 		}
@@ -196,7 +196,7 @@ func outcomeError(status domain.DeploymentStatus) error {
 // the developer stops instead, the deployment is cancelled so that it does not wait forever.
 func (d *deployment) decideBranchMove(ctx context.Context, status domain.DeploymentStatus) (engine.BranchDecision, error) {
 	resolve := func(ctx context.Context, decision engine.BranchDecision) error {
-		_, err := d.engine.ResolveBranchMove(ctx, status.DeploymentID, decision)
+		_, err := d.engine.ResolveBranchMove(ctx, d.root, status.DeploymentID, decision)
 		return err
 	}
 	if status.BranchCheck == nil {

@@ -204,7 +204,7 @@ func (r *runner) deployCommand() *cobra.Command {
 func (r *runner) approveCommand() *cobra.Command {
 	return r.newCommand("approve <request-id>", "Review and approve a pending action", cobra.ExactArgs(1),
 		func(ctx context.Context, s *session, args []string) (result, error) {
-			request, err := s.approvals.Request(ctx, domain.RequestID(args[0]))
+			request, err := s.approvals.Request(ctx, s.root, domain.RequestID(args[0]))
 			if err != nil {
 				return result{}, err
 			}
@@ -221,7 +221,7 @@ func (r *runner) approveCommand() *cobra.Command {
 			if !agreed {
 				return result{}, cancelled{"Not approved."}
 			}
-			approval, err := s.approvals.Approve(ctx, request.RequestID, domain.ApprovedInTerminal)
+			approval, err := s.approvals.Approve(ctx, s.root, request.RequestID, domain.ApprovedInTerminal)
 			return result{data: approval, text: fmt.Sprintf("Approved until %s. Run the original action again.", formatTime(approval.ExpiresAt))}, err
 		})
 }

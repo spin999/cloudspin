@@ -49,13 +49,13 @@ type PullRequests interface {
 type Deployments interface {
 	// CreatePlan returns at once. Poll the status until PLANNED, then read the plan.
 	CreatePlan(ctx context.Context, in CreatePlanInput) (domain.DeploymentID, error)
-	Plan(ctx context.Context, id domain.PlanID) (domain.DeploymentPlan, error)
+	Plan(ctx context.Context, projectRoot string, id domain.PlanID) (domain.DeploymentPlan, error)
 	// StartDeployment continues the deployment that produced the plan.
-	StartDeployment(ctx context.Context, id domain.PlanID) (domain.DeploymentID, error)
+	StartDeployment(ctx context.Context, projectRoot string, id domain.PlanID) (domain.DeploymentID, error)
 	// ResolveBranchMove needs approval only for PublishApproved. After Rebuild, create a
 	// new plan.
-	ResolveBranchMove(ctx context.Context, id domain.DeploymentID, decision BranchDecision) (domain.DeploymentStatus, error)
-	DeploymentStatus(ctx context.Context, id domain.DeploymentID) (domain.DeploymentStatus, error)
+	ResolveBranchMove(ctx context.Context, projectRoot string, id domain.DeploymentID, decision BranchDecision) (domain.DeploymentStatus, error)
+	DeploymentStatus(ctx context.Context, projectRoot string, id domain.DeploymentID) (domain.DeploymentStatus, error)
 	// DeploymentLogs returns untrusted text: it can contain anything a build prints.
 	DeploymentLogs(ctx context.Context, in LogsInput) (Logs, error)
 }
@@ -80,8 +80,8 @@ type State interface {
 // ApprovalAuthority records approvals. Only code that has just received an answer from
 // the developer may hold one, and it must never be reachable from an MCP tool.
 type ApprovalAuthority interface {
-	Request(ctx context.Context, id domain.RequestID) (domain.ApprovalRequest, error)
-	Approve(ctx context.Context, id domain.RequestID, method domain.ApprovalMethod) (domain.Approval, error)
+	Request(ctx context.Context, projectRoot string, id domain.RequestID) (domain.ApprovalRequest, error)
+	Approve(ctx context.Context, projectRoot string, id domain.RequestID, method domain.ApprovalMethod) (domain.Approval, error)
 }
 
 // SourceChecks is what the deployment engine needs from Git. Both methods fetch first,

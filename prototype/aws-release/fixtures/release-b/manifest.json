@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "projectName": "my-frontend",
+  "commitSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "buildFingerprint": "0946b5044cbd472a27cff13725b376e68a160a72bfb6be53bfc2aad0e29489e6",
+  "createdAt": "2026-01-02T00:00:00Z",
+  "entry": "index.html",
+  "files": [
+    {
+      "path": "assets/index-5c8d1e3f.css",
+      "size": 32,
+      "sha256": "2764b9573137f9f8c00dc7d766c33e37167c42dae724ec51b2556368509888e9",
+      "contentType": "text/css; charset=utf-8",
+      "immutable": true
+    },
+    {
+      "path": "assets/index-9a4b6c2e.js",
+      "size": 58,
+      "sha256": "d9241da7d8cd94a8ad2557d4d276c5992fee73346161572579cd91fdbb78f946",
+      "contentType": "text/javascript; charset=utf-8",
+      "immutable": true
+    },
+    {
+      "path": "index.html",
+      "size": 302,
+      "sha256": "dd1074783a8f45f3ef45afbdafd1d7a0024447c5a3034231dc08fd86afa8abb9",
+      "contentType": "text/html; charset=utf-8",
+      "immutable": false
+    },
+    {
+      "path": "robots.txt",
+      "size": 23,
+      "sha256": "16ceb5ee3e0dc13aa9adf31a3ebbe45a1d965b8c2b9f72eaf84e5911e140ed95",
+      "contentType": "text/plain; charset=utf-8",
+      "immutable": false
+    }
+  ],
+  "totalSize": 415,
+  "checksum": "e432f6baa4c297df302275b3fb69b433a9ad363ca8750e1703571fbaee739ed0"
+}
