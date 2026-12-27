@@ -1,9 +1,9 @@
 # getSpin threat model
 
-**Status:** Draft. Needs review by both people (contract S7).
+**Status:** Reviewed by both people (contract S7), 2026-12-27.
 
-- [ ] Reviewed by Person A
-- [ ] Reviewed by Person B
+- [x] Reviewed by Person A
+- [x] Reviewed by Person B
 
 ## What we protect
 
@@ -46,9 +46,11 @@
 | 13 | Deployment goes to the wrong account | Pinned account ID is checked before planning and applying | B2 |
 | 14 | Artifact is altered between build and upload | Checksums are verified before upload and after | B4 |
 | 15 | Two deployments collide | Local lock, plus a conditional change of the live release ID | B1, B4 |
-| 16 | State is stolen or lost | Owner-only permissions and encrypted export | B1, B8 |
+| 16 | State is stolen or lost | Owner-only permissions, set by getSpin on every state file because OpenTofu does not, and encrypted export | B1, B8 |
 | 17 | Tampered OpenTofu, provider or builder image | Pinned versions with verified checksums | A3, B3 |
 | 18 | Errors leak secrets | Redact before creating an error or log line | A and B |
+| 19 | A hashed file is overwritten with different content, which breaks every release that shares it | Every object is written only if it does not exist, and an existing one must match its checksum | B4 |
+| 20 | The live release points to an incomplete release | The manifest is written last, and publish and rollback refuse a release without one | B4, B7 |
 
 ## Accepted risks
 
