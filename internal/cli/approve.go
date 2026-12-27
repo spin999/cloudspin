@@ -37,7 +37,7 @@ func withApproval[T any](ctx context.Context, s *session, approveRelease bool, r
 			return none, errCancelled
 		}
 	}
-	if _, err := s.approvals.Approve(ctx, request.RequestID, method); err != nil {
+	if _, err := s.approvals.Approve(ctx, s.root, request.RequestID, method); err != nil {
 		return none, err
 	}
 	return run()
@@ -47,7 +47,7 @@ func withApproval[T any](ctx context.Context, s *session, approveRelease bool, r
 func (s *session) askDeveloper(ctx context.Context, request domain.ApprovalRequest) (bool, error) {
 	switch subject := request.Subject.(type) {
 	case domain.DeploySubject:
-		plan, err := s.engine.Plan(ctx, subject.PlanID)
+		plan, err := s.engine.Plan(ctx, s.root, subject.PlanID)
 		if err != nil {
 			return false, err
 		}

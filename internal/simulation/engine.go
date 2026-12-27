@@ -193,7 +193,10 @@ func (e *Engine) CreatePlan(_ context.Context, in engine.CreatePlanInput) (domai
 	return e.begin(domain.OperationDeploy, "").DeploymentID, nil
 }
 
-func (e *Engine) Plan(_ context.Context, id domain.PlanID) (domain.DeploymentPlan, error) {
+func (e *Engine) Plan(_ context.Context, projectRoot string, id domain.PlanID) (domain.DeploymentPlan, error) {
+	if err := engine.ValidateRoot(projectRoot); err != nil {
+		return domain.DeploymentPlan{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	known := slices.ContainsFunc(e.deployments, func(d *domain.DeploymentStatus) bool { return d.PlanID == id })
@@ -203,7 +206,10 @@ func (e *Engine) Plan(_ context.Context, id domain.PlanID) (domain.DeploymentPla
 	return e.plan, nil
 }
 
-func (e *Engine) StartDeployment(_ context.Context, id domain.PlanID) (domain.DeploymentID, error) {
+func (e *Engine) StartDeployment(_ context.Context, projectRoot string, id domain.PlanID) (domain.DeploymentID, error) {
+	if err := engine.ValidateRoot(projectRoot); err != nil {
+		return "", err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, d := range e.deployments {
@@ -218,7 +224,10 @@ func (e *Engine) StartDeployment(_ context.Context, id domain.PlanID) (domain.De
 	return "", domain.Errorf(domain.CodeNotFound, "No deployment is waiting for plan %s.", id)
 }
 
-func (e *Engine) ResolveBranchMove(_ context.Context, id domain.DeploymentID, decision engine.BranchDecision) (domain.DeploymentStatus, error) {
+func (e *Engine) ResolveBranchMove(_ context.Context, projectRoot string, id domain.DeploymentID, decision engine.BranchDecision) (domain.DeploymentStatus, error) {
+	if err := engine.ValidateRoot(projectRoot); err != nil {
+		return domain.DeploymentStatus{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	d, err := e.find(id)
@@ -248,7 +257,10 @@ func (e *Engine) ResolveBranchMove(_ context.Context, id domain.DeploymentID, de
 	return *d, nil
 }
 
-func (e *Engine) DeploymentStatus(ctx context.Context, id domain.DeploymentID) (domain.DeploymentStatus, error) {
+func (e *Engine) DeploymentStatus(ctx context.Context, projectRoot string, id domain.DeploymentID) (domain.DeploymentStatus, error) {
+	if err := engine.ValidateRoot(projectRoot); err != nil {
+		return domain.DeploymentStatus{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	d, err := e.find(id)

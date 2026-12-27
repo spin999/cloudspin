@@ -81,6 +81,7 @@ const (
 )
 
 type LogsInput struct {
+	ProjectRoot  string              `json:"projectRoot"`
 	DeploymentID domain.DeploymentID `json:"deploymentId"`
 	Cursor       string              `json:"cursor,omitzero"`
 	Limit        int                 `json:"limit"`
@@ -146,6 +147,7 @@ func (in MergePullRequestInput) Validate() error {
 
 func (in LogsInput) Validate() error {
 	var is domain.Issues
+	is.Check(filepath.IsAbs(in.ProjectRoot), "projectRoot", "must be an absolute path")
 	is.Check(in.DeploymentID.Valid(), "deploymentId", "must look like dep_...")
 	is.Check(in.Limit >= 1 && in.Limit <= MaxLogLines, "limit", "must be from 1 to 500")
 	return is.Err(domain.CodeInvalidInput, "The input")

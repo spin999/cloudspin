@@ -41,16 +41,16 @@ func (unfinished) MergePullRequest(context.Context, engine.MergePullRequestInput
 func (unfinished) CreatePlan(context.Context, engine.CreatePlanInput) (domain.DeploymentID, error) {
 	return refuse[domain.DeploymentID]()
 }
-func (unfinished) Plan(context.Context, domain.PlanID) (domain.DeploymentPlan, error) {
+func (unfinished) Plan(context.Context, string, domain.PlanID) (domain.DeploymentPlan, error) {
 	return refuse[domain.DeploymentPlan]()
 }
-func (unfinished) StartDeployment(context.Context, domain.PlanID) (domain.DeploymentID, error) {
+func (unfinished) StartDeployment(context.Context, string, domain.PlanID) (domain.DeploymentID, error) {
 	return refuse[domain.DeploymentID]()
 }
-func (unfinished) ResolveBranchMove(context.Context, domain.DeploymentID, engine.BranchDecision) (domain.DeploymentStatus, error) {
+func (unfinished) ResolveBranchMove(context.Context, string, domain.DeploymentID, engine.BranchDecision) (domain.DeploymentStatus, error) {
 	return refuse[domain.DeploymentStatus]()
 }
-func (unfinished) DeploymentStatus(context.Context, domain.DeploymentID) (domain.DeploymentStatus, error) {
+func (unfinished) DeploymentStatus(context.Context, string, domain.DeploymentID) (domain.DeploymentStatus, error) {
 	return refuse[domain.DeploymentStatus]()
 }
 func (unfinished) DeploymentLogs(context.Context, engine.LogsInput) (engine.Logs, error) {
@@ -75,9 +75,9 @@ func (unfinished) ImportState(context.Context, engine.BackupInput) ([]string, er
 
 type unfinishedApprovals struct{}
 
-func (unfinishedApprovals) Request(context.Context, domain.RequestID) (domain.ApprovalRequest, error) {
+func (unfinishedApprovals) Request(context.Context, string, domain.RequestID) (domain.ApprovalRequest, error) {
 	return domain.ApprovalRequest{}, notAvailable("Approval")
 }
-func (unfinishedApprovals) Approve(context.Context, domain.RequestID, domain.ApprovalMethod) (domain.Approval, error) {
+func (unfinishedApprovals) Approve(context.Context, string, domain.RequestID, domain.ApprovalMethod) (domain.Approval, error) {
 	return domain.Approval{}, notAvailable("Approval")
 }

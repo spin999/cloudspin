@@ -26,7 +26,10 @@ func newApprovals(now func() time.Time) *Approvals {
 	return &Approvals{now: now, requests: map[domain.RequestID]domain.ApprovalRequest{}}
 }
 
-func (a *Approvals) Request(_ context.Context, id domain.RequestID) (domain.ApprovalRequest, error) {
+func (a *Approvals) Request(_ context.Context, projectRoot string, id domain.RequestID) (domain.ApprovalRequest, error) {
+	if err := engine.ValidateRoot(projectRoot); err != nil {
+		return domain.ApprovalRequest{}, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.request(id)
@@ -40,7 +43,10 @@ func (a *Approvals) request(id domain.RequestID) (domain.ApprovalRequest, error)
 	return request, nil
 }
 
-func (a *Approvals) Approve(_ context.Context, id domain.RequestID, method domain.ApprovalMethod) (domain.Approval, error) {
+func (a *Approvals) Approve(_ context.Context, projectRoot string, id domain.RequestID, method domain.ApprovalMethod) (domain.Approval, error) {
+	if err := engine.ValidateRoot(projectRoot); err != nil {
+		return domain.Approval{}, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	request, err := a.request(id)
