@@ -33,8 +33,9 @@ var allowed = map[string][]string{
 	"build":      {"artifact", "domain", "sandbox"},
 	"simulation": {"domain", "engine"},
 	"state":      {"domain", "workspace"},
+	"awscloud":   {"domain", "engine"},
 	"cli":        {"command", "config", "doctor", "domain", "engine", "secrets", "setup", "terminal", "workspace"},
-	"bootstrap":  {"analyzer", "command", "config", "domain", "engine", "simulation", "source", "workspace"},
+	"bootstrap":  {"analyzer", "awscloud", "command", "config", "domain", "engine", "simulation", "source", "workspace"},
 }
 
 func TestPackagesDependOnlyInwards(t *testing.T) {

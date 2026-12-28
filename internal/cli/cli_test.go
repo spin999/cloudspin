@@ -340,13 +340,14 @@ func TestReadCommandsPrintOneDocument(t *testing.T) {
 }
 
 func TestUnfinishedCommandsFailInsteadOfPretending(t *testing.T) {
-	for _, args := range [][]string{{"status"}, {"rollback"}, {"destroy"}, {"approve", "req_12345678"}, {"mcp", "start"}, {"connect", "aws"}, {"unlock"}} {
+	for _, args := range [][]string{{"status"}, {"rollback"}, {"destroy"}, {"approve", "req_12345678"}, {"mcp", "start"}, {"unlock"}} {
 		if e := run(t, setup{}, append(args, "--json")...).wantError(domain.ExitInternal, domain.CodeInternal); !strings.Contains(e.Message, "not available") {
 			t.Errorf("%v: %s", args, e.Message)
 		}
 	}
-	// The source check before a deployment is real, and starts with the configuration.
+	// The source check before a deployment and the cloud login check are real, and start with the configuration.
 	run(t, setup{}, "deploy", "--json").wantError(domain.ExitConfig, domain.CodeConfigMissing)
+	run(t, setup{}, "connect", "aws", "--json").wantError(domain.ExitConfig, domain.CodeConfigMissing)
 	run(t, setup{simulate: "typo"}, "status", "--json").wantError(domain.ExitConfig, domain.CodeInvalidInput)
 }
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"getspin/internal/analyzer"
+	"getspin/internal/awscloud"
 	"getspin/internal/command"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
@@ -28,10 +29,13 @@ func scenarios() string {
 }
 
 // New returns the engine and the authority that records approvals for it. Project
-// analysis is always real, and so is the source check outside a simulation. Everything else fails, or is simulated when scenario is set.
+// analysis is always real, and so are the source and cloud login checks outside a simulation. Everything else fails, or is simulated when scenario is set.
 func New(scenario string) (engine.Engine, engine.ApprovalAuthority, error) {
 	if scenario == "" {
-		return developmentEngine{sourceStatus: sourceStatus{source.Git{Stream: command.Exec{}}}}, unfinishedApprovals{}, nil
+		return developmentEngine{
+			sourceStatus: sourceStatus{source.Git{Stream: command.Exec{}}},
+			cloudAuth:    cloudAuth{awscloud.Adapter()},
+		}, unfinishedApprovals{}, nil
 	}
 	source := &simulation.Source{Report: simulation.SampleReport()}
 	options := simulation.Options{Source: source}
@@ -58,6 +62,7 @@ func New(scenario string) (engine.Engine, engine.ApprovalAuthority, error) {
 type developmentEngine struct {
 	analyzer.Analyzer
 	sourceStatus
+	cloudAuth
 	unfinished
 }
 

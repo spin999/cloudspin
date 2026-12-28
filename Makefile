@@ -1,6 +1,6 @@
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
-.PHONY: build check check-sandbox samples
+.PHONY: build check check-sandbox check-aws samples
 
 build:
 	go build -trimpath -o bin/getspin ./cmd/getspin
@@ -16,6 +16,10 @@ check: build
 # runtime and an internet connection.
 check-sandbox:
 	GETSPIN_TEST_SANDBOX=1 go test -race -count=1 -parallel 4 ./internal/sandbox ./internal/build
+
+# Checks the AWS login against a real account. Set AWS_PROFILE, GETSPIN_TEST_AWS_ACCOUNT and GETSPIN_TEST_AWS_REGION.
+check-aws:
+	GETSPIN_TEST_AWS=1 go test -race -count=1 -run Live -v ./internal/awscloud
 
 # Rewrites the sample files in testdata after a deliberate contract change.
 samples:
