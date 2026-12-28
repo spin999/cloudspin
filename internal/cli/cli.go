@@ -197,6 +197,9 @@ func (r *runner) report(ctx context.Context, err error) domain.ExitCode {
 		return known.Code.ExitCode()
 	}
 	fmt.Fprintf(r.env.Stderr, "Error: %s\n", terminal.Clean(known.Message))
+	if printed, ok := known.Details.(domain.ProgramOutput); ok {
+		fmt.Fprintln(r.env.Stderr, terminal.CleanBlock(printed.Output))
+	}
 	if known.NextStep != "" {
 		for i, line := range strings.Split(known.NextStep, "\n") {
 			label := "Next: "

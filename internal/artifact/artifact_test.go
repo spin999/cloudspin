@@ -158,16 +158,20 @@ func TestStore(t *testing.T) {
 		t.Errorf("others can read the store, or it holds leftovers: %v %v", info.Mode(), entries)
 	}
 
-	for name, damage := range map[string]func() error{
-		"changed":            func() error { return os.WriteFile(filepath.Join(stored.Dir, "index.html"), []byte("0ne"), 0o600) },
-		"missing":            func() error { return os.Remove(filepath.Join(stored.Dir, "index.html")) },
-		"replaced by a link": func() error { return os.Symlink("/etc/hosts", filepath.Join(stored.Dir, "index.html")) },
+	index := filepath.Join(stored.Dir, "index.html")
+	for _, step := range []struct { // In this order: each starts from the damage before it.
+		name   string
+		damage func() error
+	}{
+		{"changed", func() error { return os.WriteFile(index, []byte("0ne"), 0o600) }},
+		{"missing", func() error { return os.Remove(index) }},
+		{"replaced by a link", func() error { return os.Symlink("/etc/hosts", index) }},
 	} {
-		if err := damage(); err != nil {
+		if err := step.damage(); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.Load(fingerprint); !domain.HasCode(err, domain.CodeArtifactInvalid) {
-			t.Errorf("%s: got %v", name, err)
+			t.Errorf("%s: got %v", step.name, err)
 		}
 	}
 	if _, err := store.Save(siteWith(t, map[string]string{"index.html": "other", "a/b.js": "two"}), inspected.Manifest); err == nil {

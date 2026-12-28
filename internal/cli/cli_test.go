@@ -211,7 +211,7 @@ func TestScriptsApproveOnlyRoutineReleases(t *testing.T) {
 func TestLocalChangesThroughAPullRequest(t *testing.T) {
 	o := run(t, setup{simulate: "local-changes", answers: []answer{
 		{"What would you like", "open_pull_request"}, {"Which files", "some"}, {`App\.tsx`, "yes"}, {`Banner\.tsx`, "no"},
-		{"Commit message", "Update app"}, {"title", ""}, {"Description", ""}, {"Continue", "yes"},
+		{"Commit message", "Update app"}, {"title", ""}, {"Description", ""}, {"New branch", ""}, {"Continue", "yes"},
 		{"ready to merge", "merge"}, {"How should", "squash"}, {"Continue", "yes"}, {"Deploy this plan", "yes"},
 	}}, "deploy").wantCode(0)
 	files := regexp.MustCompile(`(?s)Files to commit\n(.*?)\n  This will`).FindStringSubmatch(o.err)
@@ -221,7 +221,7 @@ func TestLocalChangesThroughAPullRequest(t *testing.T) {
 }
 
 func TestOtherAnswersAboutLocalChanges(t *testing.T) {
-	opened := []answer{{"What would you like", "open_pull_request"}, {"Which files", "all"}, {"Commit", ""}, {"title", ""}, {"Desc", ""}, {"Continue", "yes"}}
+	opened := []answer{{"What would you like", "open_pull_request"}, {"Which files", "all"}, {"Commit", ""}, {"title", ""}, {"Desc", ""}, {"New branch", ""}, {"Continue", "yes"}}
 	with := func(more ...answer) setup {
 		return setup{simulate: "local-changes", answers: slices.Concat(opened, more)}
 	}
@@ -236,6 +236,49 @@ func TestOtherAnswersAboutLocalChanges(t *testing.T) {
 	run(t, setup{simulate: "local-changes"}, "deploy", "--json").wantError(domain.ExitSource, domain.CodeLocalChanges)
 	run(t, setup{simulate: "local-changes"}, "deploy", "--json", "--local-changes=fail").wantError(domain.ExitSource, domain.CodeLocalChanges)
 	run(t, setup{simulate: "local-changes"}, "plan", "--json", "--local-changes=ignore").wantCode(0)
+}
+
+// stubborn makes the simulated engine behave like a pull request that others change.
+type stubborn struct {
+	engine.Engine
+	closed bool
+	// moved makes the first merge fail because of a new commit.
+	moved bool
+}
+
+func (s *stubborn) OpenPullRequest(ctx context.Context, in engine.OpenPullRequestInput) (domain.PullRequest, error) {
+	pr, err := s.Engine.OpenPullRequest(ctx, in)
+	if s.closed {
+		pr.State = domain.PullRequestClosed
+	}
+	return pr, err
+}
+
+func (s *stubborn) MergePullRequest(ctx context.Context, in engine.MergePullRequestInput) (domain.PullRequest, error) {
+	if s.moved {
+		s.moved = false
+		return domain.PullRequest{}, domain.Errorf(domain.CodeApprovalMismatch, "It has new commits.")
+	}
+	return s.Engine.MergePullRequest(ctx, in)
+}
+
+func TestPullRequestThatOthersChange(t *testing.T) {
+	with := func(other stubborn, more ...answer) setup {
+		opened := []answer{{"What would you like", "open_pull_request"}, {"Which files", "all"}, {"Commit", ""}, {"title", ""}, {"Desc", ""}, {"New branch", "main"}, {"New branch", "x"}, {"Continue", "yes"}}
+		return setup{simulate: "local-changes", answers: slices.Concat(opened, more), change: func(env *cli.Environment) {
+			env.Connect = func() (engine.Engine, engine.ApprovalAuthority, error) {
+				e, approvals, err := bootstrap.New("local-changes")
+				other.Engine = e
+				return &other, approvals, err
+			}
+		}}
+	}
+	run(t, with(stubborn{closed: true}, answer{"closed without merging", "deploy_remote"}, answer{"Deploy this plan", "yes"}), "deploy").wantCode(0)
+	run(t, with(stubborn{closed: true}, answer{"closed without merging", "cancel"}), "deploy").wantCode(domain.ExitCancelled)
+	// A new commit needs a new answer, not only a second attempt.
+	run(t, with(stubborn{moved: true}, answer{"ready to merge", "merge"}, answer{"How should", "squash"},
+		answer{"ready to merge", "merge"}, answer{"How should", "squash"}, answer{"Continue", "yes"}, answer{"Deploy this plan", "yes"}), "deploy").
+		wantCode(0).wantErr("has new commits")
 }
 
 func TestPolicyComesFromTheConfiguration(t *testing.T) {
@@ -340,11 +383,12 @@ func TestReadCommandsPrintOneDocument(t *testing.T) {
 }
 
 func TestUnfinishedCommandsFailInsteadOfPretending(t *testing.T) {
-	for _, args := range [][]string{{"status"}, {"rollback"}, {"destroy"}, {"approve", "req_12345678"}, {"mcp", "start"}, {"connect", "aws"}, {"unlock"}} {
+	for _, args := range [][]string{{"status"}, {"rollback"}, {"destroy"}, {"mcp", "start"}, {"connect", "aws"}, {"unlock"}} {
 		if e := run(t, setup{}, append(args, "--json")...).wantError(domain.ExitInternal, domain.CodeInternal); !strings.Contains(e.Message, "not available") {
 			t.Errorf("%v: %s", args, e.Message)
 		}
 	}
+	run(t, setup{}, "approve", "req_12345678", "--json").wantError(domain.ExitState, domain.CodeNotFound)
 	// The source check before a deployment is real, and starts with the configuration.
 	run(t, setup{}, "deploy", "--json").wantError(domain.ExitConfig, domain.CodeConfigMissing)
 	run(t, setup{simulate: "typo"}, "status", "--json").wantError(domain.ExitConfig, domain.CodeInvalidInput)

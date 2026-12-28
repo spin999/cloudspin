@@ -54,7 +54,10 @@ func parseStatus(out string) ([]domain.LocalChange, error) {
 			}
 			change.Status, change.Staged = changeStatus(parts[1][0], parts[1][1]), parts[1][0] != '.'
 			if record[0] == '2' {
-				i++ // The next record is the old name.
+				// The next record is the old name. A copy leaves the original alone.
+				if i++; change.Status == domain.ChangeRenamed && i < len(records) {
+					change.From = records[i]
+				}
 			}
 		}
 		changes = append(changes, change)

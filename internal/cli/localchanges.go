@@ -22,6 +22,7 @@ var whyNotMergeable = map[domain.Mergeability]string{
 	domain.MergeReviewRequired: "It needs a review.",
 	domain.MergeConflicts:      "It has conflicts.",
 	domain.MergeNoPermission:   "You do not have permission to merge it.",
+	domain.MergeBlocked:        "GitHub blocks it. It may be a draft or out of date, or a branch rule is not met yet.",
 	domain.MergeUnknown:        "Its status could not be confirmed.",
 }
 
@@ -92,11 +93,26 @@ func (d *deployment) includeChanges(ctx context.Context, report domain.SourceRep
 		return nil, err
 	}
 	// Once merged, any files the developer left out stay out of this deployment.
-	d.localChanges = domain.LocalChangesIgnore
-	if pr.State == domain.PullRequestMerged {
-		return nil, nil
+	switch pr.State {
+	case domain.PullRequestMerged:
+		d.info(fmt.Sprintf("Pull request #%d is merged into %s.", pr.Number, terminal.Clean(pr.DeploymentBranch)))
+	case domain.PullRequestClosed:
+		why := fmt.Sprintf("Pull request #%d was closed without merging, so its changes are not on %s.", pr.Number, terminal.Clean(pr.DeploymentBranch))
+		action, err := choose(ctx, d.Prompt, why, []option[domain.LocalChangeAction]{
+			{domain.ActionDeployRemote, fmt.Sprintf("Deploy %s as it is, without these changes", terminal.Clean(pr.DeploymentBranch))},
+			{domain.ActionCancel, "Cancel"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if action != domain.ActionDeployRemote {
+			return nil, errCancelled
+		}
+	default:
+		return &pr, nil
 	}
-	return &pr, nil
+	d.localChanges = domain.LocalChangesIgnore
+	return nil, nil
 }
 
 func (d *deployment) openPullRequest(ctx context.Context, report domain.SourceReport) (domain.PullRequest, error) {
@@ -120,11 +136,26 @@ func (d *deployment) openPullRequest(ctx context.Context, report domain.SourceRe
 	if in.Body, err = d.Prompt.Text(ctx, "Description (optional)", ""); err != nil {
 		return none, err
 	}
+	if report.CurrentBranch == report.DeploymentBranch {
+		if in.SourceBranch, err = d.askSourceBranch(ctx, report.DeploymentBranch, domain.SuggestBranch(in.Title)); err != nil {
+			return none, err
+		}
+	}
 	pr, err := withApproval(ctx, d.session, false, func() (domain.PullRequest, error) { return d.engine.OpenPullRequest(ctx, in) })
 	if err == nil {
-		d.info(fmt.Sprintf("Opened pull request #%d: %s\nYour changes are on branch %s.", pr.Number, terminal.Clean(pr.URL), terminal.Clean(pr.SourceBranch)))
+		d.info(fmt.Sprintf("Pull request #%d: %s\nYou are now on branch %s.", pr.Number, terminal.Clean(pr.URL), terminal.Clean(pr.SourceBranch)))
 	}
 	return pr, err
+}
+
+func (d *deployment) askSourceBranch(ctx context.Context, deployment, suggested string) (string, error) {
+	for {
+		name, err := d.Prompt.Text(ctx, "New branch for these changes", suggested)
+		if err != nil || domain.ValidBranchName(name) && name != deployment {
+			return name, err
+		}
+		d.info("That is not a usable name for a new branch.")
+	}
 }
 
 func (d *deployment) chooseFiles(ctx context.Context, changes []domain.LocalChange) ([]string, error) {
@@ -170,6 +201,20 @@ func suggestedMessage(files []string, unpushed []domain.Commit) string {
 // offerMerge asks whether to merge. Opening a pull request never implies merging it, so
 // this is a separate question with its own approval.
 func (d *deployment) offerMerge(ctx context.Context, pr domain.PullRequest) (domain.PullRequest, error) {
+	for {
+		merged, err := d.offerMergeOnce(ctx, pr)
+		if !domain.HasCode(err, domain.CodeApprovalMismatch) {
+			return merged, err
+		}
+		// Someone pushed to it. The developer has to agree to the new commit.
+		d.info(fmt.Sprintf("Pull request #%d has new commits, so it was not merged.", pr.Number))
+		if pr, err = d.engine.PullRequestStatus(ctx, d.root, pr.Number); err != nil {
+			return pr, err
+		}
+	}
+}
+
+func (d *deployment) offerMergeOnce(ctx context.Context, pr domain.PullRequest) (domain.PullRequest, error) {
 	pr, err := d.awaitChecks(ctx, pr)
 	if err != nil || pr.State != domain.PullRequestOpen {
 		return pr, err
@@ -184,7 +229,7 @@ func (d *deployment) offerMerge(ctx context.Context, pr domain.PullRequest) (dom
 	}
 
 	const mergeNow, mergeSelf, stop = "merge", "self", "cancel"
-	answer, err := choose(ctx, d.Prompt, fmt.Sprintf("Pull request #%d is ready to merge into %s.", pr.Number, terminal.Clean(pr.DeploymentBranch)), []option[string]{
+	answer, err := choose(ctx, d.Prompt, fmt.Sprintf("Pull request #%d is ready to merge into %s.\n%s", pr.Number, terminal.Clean(pr.DeploymentBranch), terminal.Clean(pr.URL)), []option[string]{
 		{mergeNow, "Merge it now and continue deploying"},
 		{mergeSelf, "I'll review and merge it myself"},
 		{stop, "Cancel the deployment and leave the pull request open"},

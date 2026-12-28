@@ -8,39 +8,46 @@ import (
 )
 
 // withApproval runs an operation. If it needs approval, it asks the developer and runs
-// the operation once more. A script cannot approve anything except a routine release,
-// and only when approveRelease is set.
+// the operation again. If the subject changed in the meantime, it asks about the new one.
+// A script cannot approve anything except a routine release, and only when approveRelease
+// is set.
 func withApproval[T any](ctx context.Context, s *session, approveRelease bool, run func() (T, error)) (T, error) {
 	var none T
-	value, err := run()
-	request, pending := domain.PendingApproval(err)
-	if !pending {
-		return value, err
-	}
-	if invalid := request.Validate().Err(domain.CodeApprovalMismatch, "The approval request"); invalid != nil {
-		return none, invalid
-	}
+	answered := ""
+	for {
+		value, err := run()
+		request, pending := domain.PendingApproval(err)
+		if !pending || request.SubjectHash == answered {
+			return value, err
+		}
+		if invalid := request.Validate().Err(domain.CodeApprovalMismatch, "The approval request"); invalid != nil {
+			return none, invalid
+		}
 
-	method := domain.ApprovedInTerminal
-	deploy, isDeploy := request.Subject.(domain.DeploySubject)
-	switch {
-	case approveRelease && isDeploy && deploy.Routine:
-		method = domain.ApprovedByFlag
-	case !s.interactive:
-		return none, err
-	default:
-		agreed, err := s.askDeveloper(ctx, request)
-		if err != nil {
+		method := domain.ApprovedInTerminal
+		deploy, isDeploy := request.Subject.(domain.DeploySubject)
+		switch {
+		case approveRelease && isDeploy && deploy.Routine && answered == "":
+			method = domain.ApprovedByFlag
+		case !s.interactive:
+			return none, err
+		default:
+			if answered != "" {
+				s.info("This changed since you answered, so please check it again.")
+			}
+			agreed, err := s.askDeveloper(ctx, request)
+			if err != nil {
+				return none, err
+			}
+			if !agreed {
+				return none, errCancelled
+			}
+		}
+		if _, err := s.approvals.Approve(ctx, s.root, request.RequestID, method); err != nil {
 			return none, err
 		}
-		if !agreed {
-			return none, errCancelled
-		}
+		answered = request.SubjectHash
 	}
-	if _, err := s.approvals.Approve(ctx, s.root, request.RequestID, method); err != nil {
-		return none, err
-	}
-	return run()
 }
 
 // askDeveloper shows exactly what will happen and returns the developer's answer.

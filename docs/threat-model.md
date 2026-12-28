@@ -35,14 +35,14 @@
 | 2 | Agent obtains the approval interface | `ApprovalAuthority` is never exposed as an MCP tool | A8 |
 | 3 | Plan changes after approval | Approval covers a hash of every plan field | Contract |
 | 4 | Approval is reused or kept for later | Single use, at most one hour. Marking it used must be atomic | Contract, B5 |
-| 5 | Files change after a pull request is approved | Approval covers the diff hash, and the merge covers the head commit | Contract, A6 |
+| 5 | Files change after a pull request is approved | Approval covers the diff hash, and the merge covers the head commit. A commit that a hook changed is not pushed | Contract, `pullrequest` |
 | 6 | Script flag approves something risky | The flag works only for routine releases | Contract |
 | 7 | Approval prompt hides or fakes content | Show the full subject. Strip control characters from untrusted text | A7, A8 |
 | 8 | Prompt injection through logs or repository text | Mark as untrusted, limit size, and keep approvals outside the agent | A8 |
 | 9 | Build script steals credentials | Sandbox without host files, environment, metadata access or cloud login. Its firewall blocks private networks | `sandbox` |
 | 10 | Build output escapes its directory | Path rules in the manifest. Reject symbolic links on disk | Contract, `sandbox`, `artifact` |
-| 11 | Branch or remote name acts as a Git option | Names starting with `-` are rejected. Run Git without a shell | Contract, `source` |
-| 12 | Secret is committed or published | Scan before committing and before publishing | `artifact`, A6 |
+| 11 | Branch or remote name acts as a Git option | Names starting with `-` are rejected. Run Git without a shell | Contract, `source`, `pullrequest` |
+| 12 | Secret is committed or published | Scan before publishing. Before committing, the approval request names likely secrets, and the developer decides | `artifact`, `pullrequest` |
 | 13 | Deployment goes to the wrong account | Pinned account ID is checked before planning and applying | B2 |
 | 14 | Artifact is altered between build and upload | Checksums are verified before upload and after | B4 |
 | 15 | Two deployments collide | Local lock, plus a conditional change of the live release ID | B1, B4 |
@@ -51,6 +51,7 @@
 | 18 | Errors leak secrets | Redact before creating an error or log line | A and B |
 | 19 | A hashed file is overwritten with different content, which breaks every release that shares it | Every object is written only if it does not exist, and an existing one must match its checksum | B4 |
 | 20 | The live release points to an incomplete release | The manifest is written last, and publish and rollback refuse a release without one | B4, B7 |
+| 21 | An administrator's login merges past branch protection | Merge only what GitHub reports as ready, checked right before merging. A rule that changes in the moment between is not noticed | `pullrequest` |
 
 ## Accepted risks
 

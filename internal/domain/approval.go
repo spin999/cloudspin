@@ -42,6 +42,16 @@ type OpenPullRequestSubject struct {
 	CommitMessage   string   `json:"commitMessage"`
 	Title           string   `json:"title"`
 	Body            string   `json:"body"`
+	// UpdatesPullRequest is the open pull request that these commits are added to. Its
+	// title and description stay as they are. It is 0 when a new one is opened.
+	UpdatesPullRequest int `json:"updatesPullRequest,omitzero"`
+	// PushOnly means that getSpin cannot open pull requests on this Git host, so the
+	// developer does that after the push.
+	PushOnly bool `json:"pushOnly,omitzero"`
+	// DiffSummary says how much the pull request changes, such as "2 files changed".
+	DiffSummary string `json:"diffSummary,omitzero"`
+	// Warnings name likely secrets, credential files and unusually large files.
+	Warnings []string `json:"warnings,omitzero"`
 }
 
 type MergePullRequestSubject struct {
@@ -98,6 +108,8 @@ func (s OpenPullRequestSubject) Validate() Issues {
 	is.Check(ValidSHA256(s.DiffHash), "diffHash", "must be a SHA-256 hex digest")
 	is.Check(s.CommitMessage != "", "commitMessage", "is required")
 	is.Check(s.Title != "", "title", "is required")
+	is.Check(s.UpdatesPullRequest >= 0, "updatesPullRequest", "must not be negative")
+	is.Check(!s.PushOnly || s.UpdatesPullRequest == 0, "pushOnly", "must not be set when a pull request is updated")
 	for _, f := range s.Files {
 		is.Check(ValidRelativePath(f), "files", "contains an invalid path")
 	}

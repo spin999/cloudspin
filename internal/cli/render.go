@@ -113,15 +113,41 @@ func renderSubject(subject domain.Subject) string {
 		if s.CreatesBranch {
 			from += " (new; you will be switched to it)"
 		}
-		p.line("Open a pull request in %s", s.Repository)
+		will := "open the pull request"
+		switch {
+		case s.UpdatesPullRequest > 0:
+			will = fmt.Sprintf("so add to pull request #%d", s.UpdatesPullRequest)
+			p.line("Add to pull request #%d in %s", s.UpdatesPullRequest, s.Repository)
+		case s.PushOnly:
+			will = "stop there"
+			p.line("Push a branch to %s", s.Repository)
+		default:
+			p.line("Open a pull request in %s", s.Repository)
+		}
 		p.row("Into", "%s", s.DeploymentBranch)
 		p.row("From", "%s", from)
 		p.row("Title", "%s", s.Title)
 		p.block("Description", s.Body)
-		p.block("Commit message", s.CommitMessage)
+		if len(s.Files) > 0 {
+			p.block("Commit message", s.CommitMessage)
+		}
 		p.list("Files to commit", s.Files)
 		p.list("Existing commits to push", each(s.UnpushedCommits, describeCommit))
-		p.line("  This will commit the files, push the branch and open the pull request.")
+		if s.DiffSummary != "" {
+			p.row("In total", "%s", s.DiffSummary)
+		}
+		p.list("WARNING: check this before it leaves your machine", s.Warnings)
+		if len(s.Files) > 0 {
+			p.line("  This will commit the files, push the branch and %s.", will)
+		} else {
+			p.line("  This will push the branch and %s.", will)
+		}
+		if s.UpdatesPullRequest > 0 {
+			p.line("  The title and description of the pull request stay as they are.")
+		}
+		if s.PushOnly {
+			p.line("  getSpin opens pull requests only on GitHub, so you then open it yourself.")
+		}
 	case domain.MergePullRequestSubject:
 		p.line("Merge pull request #%d in %s", s.Number, s.Repository)
 		p.row("Into", "%s", s.DeploymentBranch)
@@ -148,10 +174,18 @@ func renderSubject(subject domain.Subject) string {
 	return p.String()
 }
 
+func describeLocalChange(c domain.LocalChange) string {
+	text := fmt.Sprintf("%-11s%s", c.Status, c.Path)
+	if c.From != "" {
+		text += " (was " + c.From + ")"
+	}
+	return text
+}
+
 func renderLocalChanges(report domain.SourceReport) string {
 	var p page
 	p.line("You have local changes that are not on %s:", report.DeploymentBranch)
-	p.list("Uncommitted", each(report.Changes, func(c domain.LocalChange) string { return fmt.Sprintf("%-11s%s", c.Status, c.Path) }))
+	p.list("Uncommitted", each(report.Changes, describeLocalChange))
 	p.list("Unpushed", each(report.UnpushedCommits, describeCommit))
 	switch report.Situation {
 	case domain.BehindOrDiverged:

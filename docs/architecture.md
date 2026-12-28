@@ -7,7 +7,7 @@ cmd/getspin          starts the program
    │
    ├── cli           commands, questions, text and JSON output
    ├── bootstrap     chooses the implementation behind each contract
-   │      └── analyzer, build, sandbox, artifact, simulation, source, and later AWS and state
+   │      └── analyzer, approval, build, sandbox, artifact, pullrequest, simulation, source, and later AWS and state
    │
    └── engine        what an interface can ask for, and what the engine needs
           │
@@ -28,11 +28,15 @@ cmd/getspin          starts the program
 | `artifact` | Checks build output, and stores it with checksums | A |
 | `build` | Joins the two: from a commit and its configuration to a stored artifact | A |
 | `source` | Finds the commit to deploy, and local work that is not on the branch | A |
+| `pullrequest` | Commits, pushes, opens and merges what the developer approved, through `git` and `gh` | A |
+| `git` | Runs Git commands in the developer's repository | A |
+| `approval` | Approvals kept in memory while getSpin runs, until B5 saves them | Both |
 | `secrets` | Recognizes secrets in text | A |
 | `analyzer`, `config`, `workspace` | Reading a project and `getspin.yaml` | A |
 | `command` | Running other programs without a shell | A |
+| `state` | Records, approvals, plans and the lock on this machine. Not connected to the CLI yet | B |
 
-Planned: `pullrequest` and `mcpserver` (A); `state`, `awscloud`, `infrastructure`, `planner` and `orchestrator` (B). Provider-specific code stays inside `awscloud`.
+Planned: `mcpserver` (A); `awscloud`, `infrastructure`, `planner` and `orchestrator` (B). Provider-specific code stays inside `awscloud`.
 
 ## Rules
 

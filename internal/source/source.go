@@ -4,6 +4,7 @@
 package source
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -17,6 +18,8 @@ import (
 	"getspin/internal/config"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
+	"getspin/internal/git"
+	"getspin/internal/workspace"
 )
 
 const fetchTimeout = 2 * time.Minute
@@ -25,6 +28,19 @@ const fetchTimeout = 2 * time.Minute
 type Git struct{ Stream command.Streamer }
 
 var _ engine.SourceChecks = Git{}
+
+// Locate returns the remote and branch that getspin.yaml in the checkout names, unless in
+// names another branch.
+func Locate(in engine.SourceInput) (engine.SourceLocation, error) {
+	if err := in.Validate(); err != nil {
+		return engine.SourceLocation{}, err
+	}
+	cfg, err := config.Load(workspace.ConfigPath(in.ProjectRoot))
+	if err != nil {
+		return engine.SourceLocation{}, err
+	}
+	return engine.SourceLocation{ProjectRoot: in.ProjectRoot, Remote: cfg.Source.Remote, Branch: cmp.Or(in.Branch, cfg.Source.Branch)}, nil
+}
 
 // Inspect fetches the deployment branch and compares the checkout with it.
 func (g Git) Inspect(ctx context.Context, at engine.SourceLocation) (domain.SourceReport, error) {
@@ -77,7 +93,7 @@ func (g Git) Config(ctx context.Context, projectRoot string, commit domain.Commi
 	if !commit.Valid() {
 		return domain.Config{}, domain.Errorf(domain.CodeInvalidInput, "The commit is not a full commit SHA.")
 	}
-	repo := repository{g.Stream, projectRoot}
+	repo := open(g.Stream, projectRoot)
 	missing := &domain.Error{
 		Code: domain.CodeConfigMissing, Message: "Commit " + commit.Short() + " has no " + domain.ConfigFile + ".",
 		NextStep: "Run getspin init, then put " + domain.ConfigFile + " on the deployment branch.",
@@ -98,7 +114,7 @@ func (g Git) Config(ctx context.Context, projectRoot string, commit domain.Commi
 
 // fetch updates the remote-tracking branch, as git fetch does, and returns its commit.
 func (g Git) fetch(ctx context.Context, at engine.SourceLocation) (repository, domain.CommitSHA, error) {
-	repo := repository{g.Stream, at.ProjectRoot}
+	repo := open(g.Stream, at.ProjectRoot)
 	var is domain.Issues
 	is.Check(filepath.IsAbs(at.ProjectRoot), "projectRoot", "must be an absolute path")
 	is.Check(domain.ValidRemoteName(at.Remote), "remote", "must be a Git remote name")
@@ -138,7 +154,7 @@ func fetchError(ctx, limited context.Context, repo repository, at engine.SourceL
 	}
 	// ls-remote has an exit code of its own for a missing branch.
 	const noMatch = 2
-	if _, err := repo.run(limited, "ls-remote", "--exit-code", "--heads", at.Remote, "refs/heads/"+at.Branch); exitCode(err) == noMatch {
+	if _, err := repo.run(limited, "ls-remote", "--exit-code", "--heads", at.Remote, "refs/heads/"+at.Branch); git.ExitCode(err) == noMatch {
 		return &domain.Error{
 			Code: domain.CodeBranchNotFound, Message: "There is no branch " + at.Branch + " on " + at.Remote + ".",
 			NextStep: "Push it, or choose another branch with --branch or source.branch in " + domain.ConfigFile + ".", Err: cause,
@@ -172,10 +188,12 @@ func (r repository) displayName(ctx context.Context, remote string) (string, err
 	if err != nil {
 		return "", unreadable(ctx, err)
 	}
-	return describeAddress(address), nil
+	return DescribeAddress(address), nil
 }
 
-func describeAddress(address string) string {
+// DescribeAddress turns the address of a remote into a name such as github.com/owner/repo,
+// without any login.
+func DescribeAddress(address string) string {
 	name := ""
 	if parsed, err := url.Parse(address); err == nil && parsed.Scheme != "" && strings.Contains(address, "://") {
 		name = parsed.Hostname() + "/" + strings.Trim(parsed.Path, "/")
@@ -217,7 +235,7 @@ func (r repository) situation(ctx context.Context, current, deployment string, h
 	}
 	for _, path := range strings.Split(paths, "\n") {
 		if !filepath.IsAbs(path) {
-			path = filepath.Join(r.dir, path)
+			path = filepath.Join(r.Dir, path)
 		}
 		if _, err := os.Lstat(path); err == nil {
 			return domain.OperationInProgress, nil

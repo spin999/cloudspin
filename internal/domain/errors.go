@@ -130,6 +130,12 @@ type Error struct {
 func (e *Error) Error() string { return e.Message }
 func (e *Error) Unwrap() error { return e.Err }
 
+// ProgramOutput holds, as Details, what a program such as a Git hook printed. It is
+// untrusted text, without secrets.
+type ProgramOutput struct {
+	Output string `json:"output"`
+}
+
 // Errorf returns an Error without a next step or details.
 func Errorf(code ErrorCode, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}

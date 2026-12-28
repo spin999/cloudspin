@@ -2,7 +2,7 @@
 
 **Document type:** Product and technical scope\
 **Product:** getSpin\
-**Status:** Individual-developer MVP definition, revision 11\
+**Status:** Individual-developer MVP definition, revision 12\
 **Last updated:** 2026-12-27\
 **Positioning:** AI-assisted, open-source, multi-cloud deployment platform
 
@@ -711,7 +711,7 @@ getspin/
 │   ├── setup/  sandbox/                  # Container runtime, build sandbox and its image
 │   ├── build/  artifact/  secrets/       # From a commit to a checked, stored artifact
 │   ├── source/                           # Commit to deploy and local changes
-│   ├── pullrequest/                      # Planned: A6
+│   ├── pullrequest/  git/  approval/     # Pull requests, Git commands, approvals in memory
 │   ├── mcpserver/                        # Planned: A8
 │   ├── state/  planner/  orchestrator/   # Planned: B1, B5, B6
 │   └── awscloud/  infrastructure/        # Planned: B2 to B4

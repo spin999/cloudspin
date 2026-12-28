@@ -2,7 +2,7 @@
 
 From code to cloud, in one conversation. getSpin builds an application in a sandbox on your machine and deploys it to your own cloud account.
 
-**Status:** Early development. `getspin setup`, `getspin doctor`, `getspin init` and project analysis work. Building a commit in the sandbox and checking and storing the result work, but no command uses them yet. `getspin deploy` checks your local changes against the deployment branch, then stops. Nothing can be deployed; the other commands run only as a simulation.
+**Status:** Early development. `getspin setup`, `getspin doctor`, `getspin init` and project analysis work. Building a commit in the sandbox and checking and storing the result work, but no command uses them yet. `getspin deploy` checks your local changes against the deployment branch, and can open and merge a pull request for them on GitHub, then stops. Nothing can be deployed; the other commands run only as a simulation.
 
 - [Requirements](getspin-product-scope-requirements.md), including the two-person work split
 - [Architecture](docs/architecture.md) and coding rules
