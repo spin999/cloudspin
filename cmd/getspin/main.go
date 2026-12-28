@@ -44,6 +44,7 @@ func run() domain.ExitCode {
 		Prompt:    terminal.NewPrompt(os.Stdin, os.Stderr),
 		Runner:    command.Exec{},
 		Streamer:  command.Exec{},
+		Stdin:     os.Stdin,
 		Stdout:    os.Stdout,
 		Stderr:    os.Stderr,
 		Dir:       dir,

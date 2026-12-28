@@ -41,6 +41,8 @@ type Environment struct {
 	// Streamer runs setup steps, whose output the developer sees.
 	Streamer command.Streamer
 
+	// Stdin is read by the MCP server. Questions use Prompt.
+	Stdin io.ReadCloser
 	// Stdout receives only the result. Progress, questions and errors go to Stderr.
 	Stdout, Stderr io.Writer
 	Dir            string

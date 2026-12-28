@@ -10,6 +10,7 @@ import (
 
 	"getspin/internal/domain"
 	"getspin/internal/engine"
+	"getspin/internal/present"
 	"getspin/internal/terminal"
 )
 
@@ -83,7 +84,7 @@ func (d *deployment) planOnly(ctx context.Context) (result, error) {
 	plan, err := d.engine.Plan(ctx, d.root, planned.PlanID)
 	return result{
 		data: map[string]any{"result": "planned", "plan": plan},
-		text: fmt.Sprintf("%s\n\nTo deploy it: getspin deploy --plan %s", renderPlan(plan), plan.PlanID),
+		text: fmt.Sprintf("%s\n\nTo deploy it: getspin deploy --plan %s", present.Plan(plan), plan.PlanID),
 	}, err
 }
 

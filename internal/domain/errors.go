@@ -57,6 +57,7 @@ const (
 	CodeArtifactInvalid      ErrorCode = "ARTIFACT_INVALID"
 
 	CodeApprovalRequired         ErrorCode = "APPROVAL_REQUIRED"
+	CodeApprovalDeclined         ErrorCode = "APPROVAL_DECLINED"
 	CodeApprovalMismatch         ErrorCode = "APPROVAL_MISMATCH"
 	CodeApprovalExpired          ErrorCode = "APPROVAL_EXPIRED"
 	CodeApprovalUsed             ErrorCode = "APPROVAL_USED"
@@ -91,7 +92,7 @@ var exitCodes = map[ErrorCode]ExitCode{
 
 	CodeBuildVariableMissing: ExitBuild, CodeBuildFailed: ExitBuild, CodeArtifactInvalid: ExitBuild,
 
-	CodeApprovalRequired: ExitApproval, CodeApprovalMismatch: ExitApproval, CodeApprovalExpired: ExitApproval,
+	CodeApprovalRequired: ExitApproval, CodeApprovalDeclined: ExitApproval, CodeApprovalMismatch: ExitApproval, CodeApprovalExpired: ExitApproval,
 	CodeApprovalUsed: ExitApproval, CodeApprovalMethodNotAllowed: ExitApproval,
 
 	CodeProvisioningFailed: ExitDeployment, CodeUploadFailed: ExitDeployment, CodePublishFailed: ExitDeployment, CodeVerificationFailed: ExitDeployment,

@@ -8,6 +8,7 @@ import (
 
 	"getspin/internal/command"
 	"getspin/internal/domain"
+	"getspin/internal/present"
 	"getspin/internal/setup"
 )
 
@@ -36,12 +37,12 @@ func (s *session) setUp(ctx context.Context) (changed bool, err error) {
 		return false, unavailable(plan.Problem, "Run getspin setup in a terminal.")
 	}
 
-	var p page
-	p.line("%s", plan.Problem)
-	p.line("getSpin will:")
+	var p present.Page
+	p.Line("%s", plan.Problem)
+	p.Line("getSpin will:")
 	for _, step := range plan.Steps {
-		p.line("  %s", step.Purpose)
-		p.line("      %s", step)
+		p.Line("  %s", step.Purpose)
+		p.Line("      %s", step)
 	}
 	s.info(p.String())
 	agreed, err := s.Prompt.Confirm(ctx, "Continue?")

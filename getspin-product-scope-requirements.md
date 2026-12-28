@@ -2,7 +2,7 @@
 
 **Document type:** Product and technical scope\
 **Product:** getSpin\
-**Status:** Individual-developer MVP definition, revision 12\
+**Status:** Individual-developer MVP definition, revision 13\
 **Last updated:** 2026-12-27\
 **Positioning:** AI-assisted, open-source, multi-cloud deployment platform
 
@@ -156,7 +156,7 @@ The plugin bundles a manifest, skills, commands, optional agents and the MCP con
 
 An agent must not be able to approve its own plan through getSpin tools. Opening a pull request, merging it, applying a plan, rolling back and destroying resources all require confirmation from the developer.
 
-1. **In the client:** where the MCP client supports elicitation, the runtime requests confirmation and the client shows it to the developer.
+1. **In the client:** where the MCP client supports elicitation, the runtime requests confirmation and the client shows it to the developer. Clients may cut long text, so the question starts with the action, the target and every risk, and says where the full text is.
 2. **In the terminal:** otherwise the write tool returns `APPROVAL_REQUIRED` with a request ID, and the developer runs `getspin approve <request-id>`. The agent then calls the same tool again.
 
 No MCP tool accepts an "approved" flag from the agent. Each plan approval must be:
@@ -712,10 +712,11 @@ getspin/
 │   ├── build/  artifact/  secrets/       # From a commit to a checked, stored artifact
 │   ├── source/                           # Commit to deploy and local changes
 │   ├── pullrequest/  git/  approval/     # Pull requests, Git commands, approvals in memory
-│   ├── mcpserver/                        # Planned: A8
+│   ├── mcpserver/  present/              # Tools for AI agents, approval texts
 │   ├── state/  planner/  orchestrator/   # Planned: B1, B5, B6
 │   └── awscloud/  infrastructure/        # Planned: B2 to B4
-├── plugins/claude-code/      # Planned: A8
+├── .claude-plugin/           # Lets Claude Code install the plugin from this repository
+├── plugins/claude-code/      # Claude Code plugin
 ├── prototype/aws-release/    # Phase 0 AWS prototype; findings in docs/aws-prototype.md
 ├── testdata/                 # Samples both people build against
 └── docs/

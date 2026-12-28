@@ -32,13 +32,13 @@
 | # | Threat | Control | Where |
 |---|---|---|---|
 | 1 | Agent approves its own action | No operation accepts an approval as input. Unknown fields are rejected | Contract |
-| 2 | Agent obtains the approval interface | `ApprovalAuthority` is never exposed as an MCP tool | A8 |
+| 2 | Agent obtains the approval interface | `ApprovalAuthority` is never exposed as an MCP tool. Only the answer to a question of the client records an approval | `mcpserver` |
 | 3 | Plan changes after approval | Approval covers a hash of every plan field | Contract |
 | 4 | Approval is reused or kept for later | Single use, at most one hour. Marking it used must be atomic | Contract, B5 |
 | 5 | Files change after a pull request is approved | Approval covers the diff hash, and the merge covers the head commit. A commit that a hook changed is not pushed | Contract, `pullrequest` |
 | 6 | Script flag approves something risky | The flag works only for routine releases | Contract |
-| 7 | Approval prompt hides or fakes content | Show the full subject. Strip control characters from untrusted text | A7, A8 |
-| 8 | Prompt injection through logs or repository text | Mark as untrusted, limit size, and keep approvals outside the agent | A8 |
+| 7 | Approval prompt hides or fakes content | Show the full subject. Strip control characters from untrusted text. Clients that cut long text, such as Claude Code, still show a two-line summary with every kind of risk, and where the full text is | `present`, `mcpserver`, A7 |
+| 8 | Prompt injection through logs or repository text | Mark as untrusted, limit size, and keep approvals outside the agent | `mcpserver` |
 | 9 | Build script steals credentials | Sandbox without host files, environment, metadata access or cloud login. Its firewall blocks private networks | `sandbox` |
 | 10 | Build output escapes its directory | Path rules in the manifest. Reject symbolic links on disk | Contract, `sandbox`, `artifact` |
 | 11 | Branch or remote name acts as a Git option | Names starting with `-` are rejected. Run Git without a shell | Contract, `source`, `pullrequest` |
@@ -55,7 +55,7 @@
 
 ## Accepted risks
 
-- An agent with unrestricted shell access can run the CLI as the developer, including `getspin approve`. The plugin should block this, but cannot guarantee it.
+- An agent with unrestricted shell access can run the CLI as the developer, including `getspin approve`. The plugin blocks the obvious ways, but cannot guarantee it. The same holds for starting an MCP server of its own, and for Claude Code hooks that answer dialogs automatically.
 - A dependency's install script has network access and can read a package registry token supplied for installation.
 - The sandbox trusts Docker Hub, Debian and npm when it creates the builder image. The Node.js base is pinned by digest for versions 22, 24 and 26 only, and Debian packages are not pinned. The finished image's digest is part of the build fingerprint.
 - The configuration comes from the repository and may ask for any environment variable except AWS credentials, through `from_env` or `install_secrets`. Review it before deploying a repository you do not trust.

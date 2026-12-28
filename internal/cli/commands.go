@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -12,6 +13,8 @@ import (
 	"getspin/internal/config"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
+	"getspin/internal/mcpserver"
+	"getspin/internal/present"
 	"getspin/internal/terminal"
 	"getspin/internal/workspace"
 )
@@ -31,7 +34,8 @@ func (r *runner) rootCommand() *cobra.Command {
 	flags.BoolVar(&r.nonInteractive, "non-interactive", false, "never prompt")
 	root.AddCommand(
 		r.setupCommand(), r.doctorCommand(), r.analyzeCommand(), r.initCommand(), r.connectCommand(),
-		r.planCommand(), r.deployCommand(), r.approveCommand(), r.rollbackCommand(), r.destroyCommand(),
+		r.planCommand(), r.deployCommand(), r.approveCommand(),
+		r.rollbackCommand(), r.destroyCommand(),
 		r.statusCommand(), r.historyCommand(), r.logsCommand(), r.unlockCommand(), r.stateCommand(), r.mcpCommand(),
 	)
 	return root
@@ -222,7 +226,7 @@ func (r *runner) approveCommand() *cobra.Command {
 				return result{}, cancelled{"Not approved."}
 			}
 			approval, err := s.approvals.Approve(ctx, s.root, request.RequestID, domain.ApprovedInTerminal)
-			return result{data: approval, text: fmt.Sprintf("Approved until %s. Run the original action again.", formatTime(approval.ExpiresAt))}, err
+			return result{data: approval, text: fmt.Sprintf("Approved until %s. Run the original action again.", present.Time(approval.ExpiresAt))}, err
 		})
 }
 
@@ -255,8 +259,26 @@ func (r *runner) destroyCommand() *cobra.Command {
 }
 
 func (r *runner) mcpCommand() *cobra.Command {
-	return newGroup("mcp", "AI agent integration",
-		r.newCommand("start", "Start the local MCP server", cobra.NoArgs, func(context.Context, *session, []string) (result, error) {
-			return result{}, domain.Errorf(domain.CodeInternal, "The MCP server is not available in this development version of getSpin.")
-		}))
+	pluginAPI := 0
+	// These write only what the caller's protocol expects, so they do not use execute.
+	start := &cobra.Command{Use: "start", Short: "Start the local MCP server for this project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		r.started = true
+		s, err := r.newSession()
+		if err != nil {
+			return err
+		}
+		return mcpserver.Serve(cmd.Context(), mcpserver.Options{
+			Version: r.env.Version, Engine: s.engine, Approvals: s.approvals, Root: s.root, Simulated: r.env.Simulated, PluginAPI: pluginAPI,
+		}, r.env.Stdin, writeCloser{r.env.Stdout})
+	}}
+	start.Flags().IntVar(&pluginAPI, "plugin-api", 0, "version that the Claude Code plugin needs")
+	guard := &cobra.Command{Use: "guard", Short: "Check a shell command for the Claude Code plugin", Hidden: true, Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		r.started = true
+		return mcpserver.Guard(r.env.Stdin, r.env.Stdout)
+	}}
+	return newGroup("mcp", "AI agent integration", start, guard)
 }
+
+type writeCloser struct{ io.Writer }
+
+func (writeCloser) Close() error { return nil }

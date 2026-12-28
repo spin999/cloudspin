@@ -383,7 +383,7 @@ func TestReadCommandsPrintOneDocument(t *testing.T) {
 }
 
 func TestUnfinishedCommandsFailInsteadOfPretending(t *testing.T) {
-	for _, args := range [][]string{{"status"}, {"rollback"}, {"destroy"}, {"mcp", "start"}, {"connect", "aws"}, {"unlock"}} {
+	for _, args := range [][]string{{"status"}, {"rollback"}, {"destroy"}, {"connect", "aws"}, {"unlock"}} {
 		if e := run(t, setup{}, append(args, "--json")...).wantError(domain.ExitInternal, domain.CodeInternal); !strings.Contains(e.Message, "not available") {
 			t.Errorf("%v: %s", args, e.Message)
 		}
