@@ -34,6 +34,9 @@ type Options struct {
 	Simulated bool
 	// PluginAPI is what the plugin that started the server needs, or 0 without a plugin.
 	PluginAPI int
+	// Dashboard starts the dashboard and returns its address, or "" when there is none. It
+	// may be nil.
+	Dashboard func(ctx context.Context) string
 }
 
 type server struct {

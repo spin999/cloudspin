@@ -34,8 +34,8 @@ func (r *runner) rootCommand() *cobra.Command {
 	flags.BoolVar(&r.nonInteractive, "non-interactive", false, "never prompt")
 	root.AddCommand(
 		r.setupCommand(), r.doctorCommand(), r.analyzeCommand(), r.initCommand(), r.connectCommand(),
-		r.planCommand(), r.deployCommand(), r.approveCommand(),
-		r.rollbackCommand(), r.destroyCommand(),
+		r.withDashboard(r.planCommand()), r.withDashboard(r.deployCommand()), r.approveCommand(),
+		r.withDashboard(r.rollbackCommand()), r.withDashboard(r.destroyCommand()), r.dashboardCommand(),
 		r.statusCommand(), r.historyCommand(), r.logsCommand(), r.unlockCommand(), r.stateCommand(), r.mcpCommand(),
 	)
 	return root
@@ -269,6 +269,7 @@ func (r *runner) mcpCommand() *cobra.Command {
 		}
 		return mcpserver.Serve(cmd.Context(), mcpserver.Options{
 			Version: r.env.Version, Engine: s.engine, Approvals: s.approvals, Root: s.root, Simulated: r.env.Simulated, PluginAPI: pluginAPI,
+			Dashboard: r.dashboardForAgent(),
 		}, r.env.Stdin, writeCloser{r.env.Stdout})
 	}}
 	start.Flags().IntVar(&pluginAPI, "plugin-api", 0, "version that the Claude Code plugin needs")

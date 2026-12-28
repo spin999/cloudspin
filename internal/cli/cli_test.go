@@ -108,7 +108,7 @@ func run(t *testing.T, s setup, args ...string) outcome {
 	var out, errs bytes.Buffer
 	prompt := &script{t: t, left: s.answers}
 	env := cli.Environment{
-		Version: "test", Connect: func() (engine.Engine, engine.ApprovalAuthority, error) { return bootstrap.New(s.simulate) },
+		Version: "test", Connect: func() (engine.Engine, engine.ApprovalAuthority, error) { return bootstrap.New(s.simulate, "") },
 		Prompt: prompt, Runner: fakeRunner{}, Stdout: &out, Stderr: &errs, Dir: s.dir, Platform: "darwin",
 		Getenv: func(string) string { return "" }, Terminal: s.answers != nil, Simulated: s.simulate != "",
 		Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
@@ -267,7 +267,7 @@ func TestPullRequestThatOthersChange(t *testing.T) {
 		opened := []answer{{"What would you like", "open_pull_request"}, {"Which files", "all"}, {"Commit", ""}, {"title", ""}, {"Desc", ""}, {"New branch", "main"}, {"New branch", "x"}, {"Continue", "yes"}}
 		return setup{simulate: "local-changes", answers: slices.Concat(opened, more), change: func(env *cli.Environment) {
 			env.Connect = func() (engine.Engine, engine.ApprovalAuthority, error) {
-				e, approvals, err := bootstrap.New("local-changes")
+				e, approvals, err := bootstrap.New("local-changes", "")
 				other.Engine = e
 				return &other, approvals, err
 			}
@@ -332,7 +332,7 @@ func TestStoppingAtAMovedBranchCancelsTheDeployment(t *testing.T) {
 	var decisions []engine.BranchDecision
 	run(t, setup{simulate: "branch-moved", answers: []answer{{"Deploy", "yes"}, {"What", ctrlC}}, change: func(env *cli.Environment) {
 		env.Connect = func() (engine.Engine, engine.ApprovalAuthority, error) {
-			e, approvals, err := bootstrap.New("branch-moved")
+			e, approvals, err := bootstrap.New("branch-moved", "")
 			return abandoned{e, &decisions}, approvals, err
 		}
 	}}, "deploy").wantCode(domain.ExitCancelled)

@@ -2,7 +2,7 @@
 
 **Document type:** Product and technical scope\
 **Product:** getSpin\
-**Status:** Individual-developer MVP definition, revision 13\
+**Status:** Individual-developer MVP definition, revision 14\
 **Last updated:** 2026-12-27\
 **Positioning:** AI-assisted, open-source, multi-cloud deployment platform
 
@@ -104,6 +104,8 @@ An individual developer who has an application in Git, has or will create a clou
 | `getspin state export` | Write an encrypted backup of the project's state. |
 | `getspin state import` | Restore a backup, including on a new machine. |
 | `getspin destroy` | Remove the project's cloud resources. |
+| `getspin dashboard` | Start the local dashboard in the background and open it. |
+| `getspin dashboard stop` | Stop it. |
 | `getspin mcp start` | Start the local MCP server. |
 
 The CLI must:
@@ -168,6 +170,16 @@ No MCP tool accepts an "approved" flag from the agent. Each plan approval must b
 **Known limit:** an agent with unrestricted shell access runs as the developer and could operate the CLI directly. The plugin should ship a rule blocking agent calls to approval commands, and the documentation must state this limit plainly.
 
 ---
+
+### 4.5 Dashboard
+
+One page on `http://localhost:7746` shows every project on this computer: the stages of the running deployment, its log, plan and failure, plus releases and past deployments.
+
+- `deploy`, `plan`, `rollback`, `destroy` and the MCP tool `create_deployment_plan` start it when it is not running, and give its link. Scripts do not start it. `--no-dashboard` or `GETSPIN_DASHBOARD=off` turns this off.
+- It runs in its own process, so it outlives the command that started it. It ends with `getspin dashboard stop`, or after an hour in which nobody looks at it.
+- It only reads the saved records. It cannot approve, start or change anything, and never takes the deployment lock. Actions may be added later, but approval stays in the terminal and the MCP client.
+- It listens on this computer only. Its link contains a key, because other users of the computer can reach the port but must not see the logs.
+- It loads nothing from the internet.
 
 ## 5. Architecture
 
@@ -713,6 +725,7 @@ getspin/
 │   ├── source/                           # Commit to deploy and local changes
 │   ├── pullrequest/  git/  approval/     # Pull requests, Git commands, approvals in memory
 │   ├── mcpserver/  present/              # Tools for AI agents, approval texts
+│   ├── dashboard/                        # Local page with stages, logs and releases
 │   ├── state/  planner/  orchestrator/   # Planned: B1, B5, B6
 │   └── awscloud/  infrastructure/        # Planned: B2 to B4
 ├── .claude-plugin/           # Lets Claude Code install the plugin from this repository
@@ -804,6 +817,7 @@ The contracts are implemented in `internal/domain` and `internal/engine`, and th
 | A6 | Opening and merging pull requests | 7.2 | All pull request tests in section 14 pass |
 | A7 | Terminal approval prompts | 4.4 | Prompts show the exact plan and return the developer's answer |
 | A8 | MCP server, Claude Code plugin and in-client approval | 4.2 to 4.4 | Claude can run the full flow but cannot approve through getSpin tools |
+| A9 | Local dashboard | 4.5 | Every stage, log line and outcome of a deployment shows up on the page, and other users cannot read it |
 
 **Person B: cloud, state and releases**
 

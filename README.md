@@ -8,6 +8,17 @@ From code to cloud, in one conversation. getSpin builds an application in a sand
 - [Architecture](docs/architecture.md) and coding rules
 - [Threat model](docs/threat-model.md)
 
+## Dashboard
+
+`getspin deploy` prints a link to a page that shows the stages, logs and past deployments. It can also be used on its own:
+
+```bash
+getspin dashboard          # start it, or show the link again
+getspin dashboard stop
+```
+
+It uses port 7746, or the next free one. It runs in the background and stops by itself after an hour without visitors. To never start it automatically, set `GETSPIN_DASHBOARD=off`.
+
 ## Develop
 
 Requires Go 1.27 or later.
@@ -23,7 +34,7 @@ To try unfinished commands without Git or AWS, set `GETSPIN_SIMULATE` to `succes
 GETSPIN_SIMULATE=local-changes bin/getspin deploy
 ```
 
-Simulated runs always say so. Without the variable, unfinished commands fail.
+Simulated runs always say so. They are recorded in `~/.getspin-simulation`, apart from real deployments, so that the dashboard can show them. Without the variable, unfinished commands fail.
 
 ## Exit codes
 

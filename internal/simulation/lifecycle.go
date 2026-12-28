@@ -16,6 +16,9 @@ func (e *Engine) begin(operation domain.Operation, releaseID domain.ReleaseID) *
 		DeploymentID: domain.DeploymentID(fmt.Sprintf("dep_%08d", len(e.deployments)+1)),
 		Operation:    operation, State: operation.InitialState(), StartedAt: now, UpdatedAt: now, ReleaseID: releaseID,
 	}
+	if e.newID != nil {
+		d.DeploymentID = domain.DeploymentID("dep_" + e.newID())
+	}
 	e.deployments = append(e.deployments, d)
 	return d
 }
@@ -103,6 +106,9 @@ func (e *Engine) verify(d *domain.DeploymentStatus) error {
 	}
 	if d.ReleaseID == "" {
 		d.ReleaseID = SampleReleaseID
+		if e.newID != nil {
+			d.ReleaseID = domain.ReleaseID("rel_" + e.newID())
+		}
 	}
 	d.URL = sampleURL
 	e.makeLive(d.ReleaseID, d.Operation == domain.OperationRollback)

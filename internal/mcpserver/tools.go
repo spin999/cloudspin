@@ -65,6 +65,11 @@ type (
 		DeploymentID domain.DeploymentID `json:"deploymentId"`
 		NextStep     string              `json:"nextStep"`
 	}
+	planning struct {
+		started
+		// DashboardURL is private to the developer.
+		DashboardURL string `json:"dashboardUrl,omitzero" jsonschema:"page where the developer can watch the deployment. Give them the link once"`
+	}
 )
 
 const poll = "Call get_deployment_status every few seconds until it "
@@ -105,9 +110,13 @@ func (s *server) addTools() {
 		})
 
 	add(s, "create_deployment_plan", "Build the newest commit of the deployment branch in a sandbox and plan its deployment. Changes nothing in the cloud. Returns at once.",
-		func(ctx context.Context, in planInput) (started, error) {
+		func(ctx context.Context, in planInput) (planning, error) {
 			id, err := e.CreatePlan(ctx, engine.CreatePlanInput{SourceInput: source(in.Branch), IgnoreLocalChanges: in.IgnoreLocalChanges})
-			return started{id, poll + "is PLANNED, then get_deployment_plan with its planId. NO_CHANGE means that this commit is already live."}, err
+			out := planning{started: started{id, poll + "is PLANNED, then get_deployment_plan with its planId. NO_CHANGE means that this commit is already live."}}
+			if err == nil && s.Dashboard != nil {
+				out.DashboardURL = s.Dashboard(ctx)
+			}
+			return out, err
 		})
 	add(s, "get_deployment_plan", "Return a finished plan: commit, account, resources to change, cost and warnings. Summarize it for the developer before starting it.",
 		func(ctx context.Context, in planIDInput) (domain.DeploymentPlan, error) {

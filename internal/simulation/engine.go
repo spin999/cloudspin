@@ -20,6 +20,9 @@ type Options struct {
 	Plan              *domain.DeploymentPlan
 	VerificationFails bool
 	Now               func() time.Time
+	// NewID returns the part after the prefix of plan, deployment and release IDs. When
+	// nil, they are the same in every simulation.
+	NewID func() string
 }
 
 // Engine implements engine.Engine in memory. Each status call moves a running
@@ -30,6 +33,7 @@ type Engine struct {
 	source            *Source
 	verificationFails bool
 	now               func() time.Time
+	newID             func() string
 
 	mu          sync.Mutex
 	plan        domain.DeploymentPlan
@@ -44,13 +48,16 @@ var _ engine.Engine = (*Engine)(nil)
 func New(options Options) *Engine {
 	e := &Engine{
 		source: cmp.Or(options.Source, &Source{Report: SampleReport()}), verificationFails: options.VerificationFails,
-		now: options.Now, plan: SamplePlan(),
+		now: options.Now, newID: options.NewID, plan: SamplePlan(),
 	}
 	if e.now == nil {
 		e.now = time.Now
 	}
 	if options.Plan != nil {
 		e.plan = *options.Plan
+	}
+	if e.newID != nil {
+		e.plan.PlanID = domain.PlanID("plan_" + e.newID())
 	}
 	next := 0
 	e.Approvals = approval.New(e.now, func() string { next++; return fmt.Sprintf("%08d", next) })

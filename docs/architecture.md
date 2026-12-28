@@ -24,6 +24,7 @@ cmd/getspin          starts the program
 | `simulation` | In-memory engine that uses the real rules, plus samples | Both |
 | `bootstrap` | The only place that knows what is real, unfinished or simulated | Both |
 | `cli`, `terminal`, `doctor` | The `getspin` command | A |
+| `dashboard` | The local page. Reads `state` in a process of its own | A |
 | `mcpserver` | Tools for an AI agent, and approval through its client | A |
 | `present` | Plans and approval requests in words, for the terminal and the MCP client | A |
 | `setup` | Proposes how to get a container runtime | A |
