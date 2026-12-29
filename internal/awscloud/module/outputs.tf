@@ -17,3 +17,7 @@ output "kvs_arn" {
 output "function_name" {
   value = aws_cloudfront_function.router.name
 }
+
+output "region" {
+  value = var.region
+}

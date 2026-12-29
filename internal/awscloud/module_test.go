@@ -197,3 +197,14 @@ func TestRouterRouting(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleOutputsRegion(t *testing.T) {
+	m, err := Module{}.Module(moduleTarget(domain.FrameworkVite, domain.RoutingSPA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outputs, _ := fs.ReadFile(m.Files, "outputs.tf")
+	if !strings.Contains(string(outputs), `output "region"`) || ModuleVersion != "2" {
+		t.Errorf("version %s, outputs:\n%s", ModuleVersion, outputs)
+	}
+}

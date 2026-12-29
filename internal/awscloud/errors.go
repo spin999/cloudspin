@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"slices"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -145,4 +146,29 @@ func accountMismatch(l login, expected, actual string) error {
 		details = map[string]string{"expected": expected, "actual": actual, "credentials": "environment"}
 	}
 	return &domain.Error{Code: domain.CodeAccountMismatch, Message: message, NextStep: next, Details: details}
+}
+
+var deniedCodes = []string{"AccessDenied", "AccessDeniedException", "Forbidden"}
+
+func awsFailed(l login, code domain.ErrorCode, message string, err error) error {
+	var api smithy.APIError
+	var send *smithyhttp.RequestSendError
+	var op *net.OpError
+	var dns *net.DNSError
+	switch {
+	case errors.As(err, &api) && slices.Contains(deniedCodes, api.ErrorCode()):
+		return &domain.Error{
+			Code:     domain.CodePermissionDenied,
+			Message:  "AWS refused: " + strings.TrimSuffix(message, ".") + ", because profile " + l.profile + " lacks a permission.",
+			NextStep: "Run getspin connect aws to see which permissions are missing.",
+			Err:      cause(err),
+		}
+	case errors.As(err, &api) && slices.Contains(expiredCodes, api.ErrorCode()):
+		return expired(l, err)
+	case errors.As(err, &api) && slices.Contains(rejectedCodes, api.ErrorCode()):
+		return rejected(l, err)
+	case errors.As(err, &send) || errors.As(err, &op) || errors.As(err, &dns):
+		return &domain.Error{Code: domain.CodeRemoteUnreachable, Message: "Could not reach AWS.", NextStep: "Check the internet connection and try again.", Err: cause(err)}
+	}
+	return &domain.Error{Code: code, Message: message, Err: cause(err)}
 }

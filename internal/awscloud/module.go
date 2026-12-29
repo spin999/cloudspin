@@ -10,7 +10,7 @@ import (
 	"getspin/internal/engine"
 )
 
-const ModuleVersion = "1"
+const ModuleVersion = "2"
 
 //go:embed all:module
 var moduleFiles embed.FS
