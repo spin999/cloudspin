@@ -23,3 +23,16 @@ func TestNewCloudTarget(t *testing.T) {
 		t.Errorf("NewCloudTarget = %+v, want %+v", got, want)
 	}
 }
+
+func TestPlanPurposeValid(t *testing.T) {
+	for _, p := range []engine.PlanPurpose{engine.PlanToApply, engine.PlanToDestroy} {
+		if !p.Valid() {
+			t.Errorf("%q is not valid", p)
+		}
+	}
+	for _, p := range []engine.PlanPurpose{"", "import"} {
+		if p.Valid() {
+			t.Errorf("%q is valid", p)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package command
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -69,6 +70,8 @@ type Cmd struct {
 	Env            []string
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
+	// InterruptDelay replaces the default time to clean up after an interrupt.
+	InterruptDelay time.Duration
 }
 
 // Streamer runs programs that take longer or produce more than Runner allows.
@@ -98,7 +101,7 @@ func (Exec) Stream(ctx context.Context, c Cmd) error {
 		cmd.Env = append(os.Environ(), c.Env...)
 	}
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	cmd.WaitDelay = interruptDelay
+	cmd.WaitDelay = cmp.Or(c.InterruptDelay, interruptDelay)
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {

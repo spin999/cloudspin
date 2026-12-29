@@ -87,7 +87,7 @@ func Inspect(dir string, spec Spec) (Result, error) {
 		if inlineMap.found && isCode(name) {
 			result.Warnings = append(result.Warnings, name+" contains a source map, so visitors can read your original source code.")
 		}
-		file.Immutable = hasContentHash(spec.Framework, name)
+		file.Immutable = HasContentHash(spec.Framework, name)
 		files = append(files, file)
 		return nil
 	})

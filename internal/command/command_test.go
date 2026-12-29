@@ -32,3 +32,13 @@ func TestExec(t *testing.T) {
 		t.Error("the program was not stopped")
 	}
 }
+
+func TestStreamInterruptDelay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := command.Exec{}.Stream(ctx, command.Cmd{Program: "sh", Args: []string{"-c", "trap '' INT; sleep 30"}, InterruptDelay: 200 * time.Millisecond})
+	if err == nil || time.Since(start) > 3*time.Second {
+		t.Errorf("err = %v after %v, want a stop within the interrupt delay", err, time.Since(start))
+	}
+}
