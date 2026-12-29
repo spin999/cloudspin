@@ -35,6 +35,9 @@ var allowed = map[string][]string{
 	"state":          {"domain", "workspace"},
 	"awscloud":       {"artifact", "domain", "engine"},
 	"infrastructure": {"command", "domain", "engine"},
+	"verify":         {"domain", "engine"},
+	"providertest":   {"domain", "engine"},
+	"publish":        {"domain", "engine", "verify"},
 	"cli":            {"command", "config", "doctor", "domain", "engine", "secrets", "setup", "terminal", "workspace"},
 	"bootstrap":      {"analyzer", "awscloud", "command", "config", "domain", "engine", "simulation", "source", "workspace"},
 }

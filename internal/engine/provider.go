@@ -35,6 +35,8 @@ type CloudAdapter struct {
 	Services []string
 	Identity CloudIdentity
 	Module   InfrastructureModule
+	Releases ReleaseStore
+	Pointer  LivePointer
 }
 
 type InfrastructureModule interface {
@@ -74,4 +76,25 @@ type InfrastructurePlan struct {
 type Site struct {
 	URL     string
 	Outputs map[string]string
+}
+
+type ArtifactFiles struct {
+	Dir      string
+	Manifest domain.ArtifactManifest
+}
+
+type ReleaseStore interface {
+	Upload(ctx context.Context, site Site, id domain.ReleaseID, files ArtifactFiles, progress func(uploaded, total int64)) error
+	Manifest(ctx context.Context, site Site, id domain.ReleaseID) (domain.ArtifactManifest, error)
+	Releases(ctx context.Context, site Site) ([]domain.ReleaseID, error)
+}
+
+type LiveRelease struct {
+	ReleaseID domain.ReleaseID
+	Version   string
+}
+
+type LivePointer interface {
+	Read(ctx context.Context, site Site) (LiveRelease, error)
+	Write(ctx context.Context, site Site, to domain.ReleaseID, ifVersion string) error
 }

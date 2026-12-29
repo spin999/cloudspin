@@ -46,22 +46,32 @@ func profileName() string {
 	return cmp.Or(os.Getenv("AWS_PROFILE"), os.Getenv("AWS_DEFAULT_PROFILE"), "default")
 }
 
+func loadConfig(ctx context.Context, region string) (aws.Config, login, aws.Credentials, error) {
+	profile := profileName()
+	cfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(region), config.WithEC2IMDSClientEnableState(imds.ClientDisabled))
+	if err != nil {
+		return aws.Config{}, login{}, aws.Credentials{}, profileMissing(profile, err)
+	}
+	l := loginOf(cfg, profile)
+	creds, err := cfg.Credentials.Retrieve(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return aws.Config{}, login{}, aws.Credentials{}, ctx.Err()
+		}
+		return aws.Config{}, login{}, aws.Credentials{}, loginFailed(l, err)
+	}
+	return cfg, l, creds, nil
+}
+
 func signIn(ctx context.Context, target engine.CloudTarget) (session, error) {
 	if err := target.Validate().Err(domain.CodeInvalidInput, "The cloud target"); err != nil {
 		return session{}, err
 	}
-	profile := profileName()
-	cfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(target.Region), config.WithEC2IMDSClientEnableState(imds.ClientDisabled))
+	cfg, l, creds, err := loadConfig(ctx, target.Region)
 	if err != nil {
-		return session{}, profileMissing(profile, err)
+		return session{}, err
 	}
-	s := session{login: loginOf(cfg, profile), config: cfg}
-	if s.creds, err = cfg.Credentials.Retrieve(ctx); err != nil {
-		if ctx.Err() != nil {
-			return session{}, ctx.Err()
-		}
-		return session{}, loginFailed(s.login, err)
-	}
+	s := session{login: l, config: cfg, creds: creds}
 	out, err := sts.NewFromConfig(cfg).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {
 		if ctx.Err() != nil {
