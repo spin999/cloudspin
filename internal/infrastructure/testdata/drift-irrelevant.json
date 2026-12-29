@@ -1,0 +1,9 @@
+{"format_version":"1.2",
+ "resource_drift":[
+  {"address":"aws_cloudfront_distribution.site","mode":"managed","type":"aws_cloudfront_distribution","name":"site",
+   "change":{"actions":["update"],"before":{"status":"InProgress","enabled":true},"after":{"status":"Deployed","enabled":true}}},
+  {"address":"aws_s3_bucket.site","mode":"managed","type":"aws_s3_bucket","name":"site",
+   "change":{"actions":["update"],"before":{"tags":{"a":"1"}},"after":{"tags":{"a":"2"}}}}
+ ],
+ "relevant_attributes":[{"resource":"aws_s3_bucket.site","attribute":["tags","a"]}],
+ "resource_changes":[{"address":"aws_s3_bucket.site","mode":"managed","type":"aws_s3_bucket","name":"site","change":{"actions":["update"]}}]}

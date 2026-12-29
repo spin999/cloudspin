@@ -29,23 +29,51 @@ func contentType(name string) string {
 }
 
 // Where each framework writes files whose names contain a hash of their content.
-var hashedFiles = map[domain.Framework]*regexp.Regexp{
-	domain.FrameworkVite:    regexp.MustCompile(`^assets/(?:.*[-.])?([A-Za-z0-9_-]{8})\.[a-z0-9]+$`),
-	domain.FrameworkVue:     regexp.MustCompile(`^(?:js|css|img|fonts|media)/.*\.([a-f0-9]{8})\.[a-z0-9]+$`),
-	domain.FrameworkAngular: regexp.MustCompile(`^media/[^/]*[-.]([A-Z0-9]{8}|[a-f0-9]{16,20})\.[a-z0-9]+$`),
-	domain.FrameworkNext:    regexp.MustCompile(`^_next/static/(?:chunks|css|media)/.*[-.]([a-f0-9]{8,20})\.(?:[a-z]\.)?[a-z0-9]+$`),
+var hashedSources = map[domain.Framework]string{
+	domain.FrameworkVite:    `^assets/(?:.*[-.])?([A-Za-z0-9_-]{8})\.[a-z0-9]+$`,
+	domain.FrameworkVue:     `^(?:js|css|img|fonts|media)/.*\.([a-f0-9]{8})\.[a-z0-9]+$`,
+	domain.FrameworkAngular: `^media/[^/]*[-.]([A-Z0-9]{8}|[a-f0-9]{16,20})\.[a-z0-9]+$`,
+	domain.FrameworkNext:    `^_next/static/(?:chunks|css|media)/.*[-.]([a-f0-9]{8,20})\.(?:[a-z]\.)?[a-z0-9]+$`,
 }
 
-// angularBundle matches names that only the Angular build creates.
-var angularBundle = regexp.MustCompile(`^(?:main|polyfills|styles|scripts|chunk)[-.](?:[A-Z0-9]{8}|[a-f0-9]{16,20})\.(?:js|css)$`)
+// angularBundleSource matches names that only the Angular build creates.
+const angularBundleSource = `^(?:main|polyfills|styles|scripts|chunk)[-.](?:[A-Z0-9]{8}|[a-f0-9]{16,20})\.(?:js|css)$`
 
-// ordinary matches names that look like a word, with or without a number.
-var ordinary = regexp.MustCompile(`^(?:[A-Z]?[a-z_-]+|[A-Z]+|)[0-9]*$`)
+// ordinarySource matches names that look like a word, with or without a number.
+const ordinarySource = `^(?:[A-Z]?[a-z_-]+|[A-Z]+|)[0-9]*$`
 
-// hasContentHash reports whether browsers may keep the file for a long time, because
+var (
+	hashedFiles   = compileAll(hashedSources)
+	angularBundle = regexp.MustCompile(angularBundleSource)
+	ordinary      = regexp.MustCompile(ordinarySource)
+)
+
+func compileAll(sources map[domain.Framework]string) map[domain.Framework]*regexp.Regexp {
+	compiled := make(map[domain.Framework]*regexp.Regexp, len(sources))
+	for framework, source := range sources {
+		compiled[framework] = regexp.MustCompile(source)
+	}
+	return compiled
+}
+
+type HashRule struct {
+	Pattern  string
+	Bundle   string
+	Ordinary string
+}
+
+func ContentHashRule(framework domain.Framework) HashRule {
+	rule := HashRule{Pattern: hashedSources[framework], Ordinary: ordinarySource}
+	if framework == domain.FrameworkAngular {
+		rule.Bundle = angularBundleSource
+	}
+	return rule
+}
+
+// HasContentHash reports whether browsers may keep the file for a long time, because
 // changed content would have another name. A wrong yes would leave visitors with an old
 // file, and a wrong no only costs some speed, so doubtful names get a no.
-func hasContentHash(framework domain.Framework, name string) bool {
+func HasContentHash(framework domain.Framework, name string) bool {
 	expr, ok := hashedFiles[framework]
 	if !ok || strings.HasSuffix(name, ".html") {
 		return false

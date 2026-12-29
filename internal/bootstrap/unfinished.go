@@ -26,9 +26,6 @@ func refuse[T any]() (T, error) {
 func (unfinished) ListCloudProviders(context.Context) ([]engine.CloudProvider, error) {
 	return refuse[[]engine.CloudProvider]()
 }
-func (unfinished) CheckCloudAuth(context.Context, string) (engine.CloudAuth, error) {
-	return refuse[engine.CloudAuth]()
-}
 func (unfinished) OpenPullRequest(context.Context, engine.OpenPullRequestInput) (domain.PullRequest, error) {
 	return refuse[domain.PullRequest]()
 }
