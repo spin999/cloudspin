@@ -24,7 +24,10 @@ func (s Store) Open(k Key) (*Project, error) {
 	if err := k.Validate(); err != nil {
 		return nil, err
 	}
-	dir := s.dir(k)
+	return s.openAt(k, s.dir(k))
+}
+
+func (s Store) openAt(k Key, dir string) (*Project, error) {
 	if err := ensurePrivateDir(s.root, dir); err != nil {
 		return nil, err
 	}
@@ -90,6 +93,9 @@ func (p *Project) prepare(root string) error {
 		}
 		if entry.Name() == finderFile && entry.Type().IsRegular() {
 			return nil
+		}
+		if path == filepath.Join(p.TofuDir(), "work") && entry.IsDir() {
+			return fs.SkipDir
 		}
 		return checkPrivate(path)
 	})

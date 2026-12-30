@@ -24,6 +24,7 @@ type Request struct {
 	Routing  domain.Routing
 	New      Release
 	Previous *Release
+	Switched func()
 }
 
 type Outcome struct {
@@ -56,6 +57,9 @@ func Publish(ctx context.Context, pointer engine.LivePointer, verifier Verifier,
 		if err := switchTo(ctx, pointer, r.Site, r.New.ID, expected, live.Version); err != nil {
 			return Outcome{}, err
 		}
+	}
+	if r.Switched != nil {
+		r.Switched()
 	}
 	result, failure := verifier.Release(ctx, expect(r, r.New))
 	if failure == nil {

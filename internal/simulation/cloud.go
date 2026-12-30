@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"getspin/internal/domain"
@@ -89,6 +90,29 @@ func (r *Releases) Releases(context.Context, engine.Site) ([]domain.ReleaseID, e
 	}
 	slices.Sort(ids)
 	return ids, nil
+}
+
+func (r *Releases) Delete(_ context.Context, _ engine.Site, id domain.ReleaseID, keep []domain.ArtifactManifest) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	inUse := map[string]bool{}
+	for _, m := range keep {
+		for _, f := range m.Files {
+			inUse[f.Path] = true
+		}
+	}
+	for _, f := range r.manifests[id].Files {
+		if f.Immutable && !inUse[f.Path] {
+			delete(r.objects, "shared/"+f.Path)
+		}
+	}
+	for key := range r.objects {
+		if strings.HasPrefix(key, "releases/"+string(id)+"/") {
+			delete(r.objects, key)
+		}
+	}
+	delete(r.manifests, id)
+	return nil
 }
 
 type Pointer struct {

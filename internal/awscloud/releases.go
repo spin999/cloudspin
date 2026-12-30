@@ -316,3 +316,45 @@ func sha256Base64(data []byte) string {
 	sum := sha256.Sum256(data)
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
+
+func (Releases) Delete(ctx context.Context, site engine.Site, id domain.ReleaseID, keep []domain.ArtifactManifest) error {
+	if !id.Valid() {
+		return domain.Errorf(domain.CodeInvalidInput, "The release ID must look like rel_...")
+	}
+	manifest, err := Releases{}.Manifest(ctx, site, id)
+	if err != nil && !domain.HasCode(err, domain.CodeNotFound) {
+		return err
+	}
+	b, err := openBucket(ctx, site)
+	if err != nil {
+		return err
+	}
+	inUse := map[string]bool{}
+	for _, m := range keep {
+		for _, f := range m.Files {
+			inUse[f.Path] = true
+		}
+	}
+	var keys []string
+	for _, f := range manifest.Files {
+		if f.Immutable && !inUse[f.Path] {
+			keys = append(keys, "shared/"+f.Path)
+		}
+	}
+	pages := s3.NewListObjectsV2Paginator(b.client, &s3.ListObjectsV2Input{Bucket: aws.String(b.name), Prefix: aws.String("releases/" + string(id) + "/")})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return b.failed(ctx, domain.CodeRemoteUnreachable, "list the files of "+string(id), err)
+		}
+		for _, o := range page.Contents {
+			keys = append(keys, aws.ToString(o.Key))
+		}
+	}
+	for _, key := range append(keys, manifestKey(id)) {
+		if _, err := b.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(b.name), Key: aws.String(key)}); err != nil {
+			return b.failed(ctx, domain.CodeUploadFailed, "delete "+key, err)
+		}
+	}
+	return nil
+}

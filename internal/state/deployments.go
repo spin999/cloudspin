@@ -42,6 +42,7 @@ type Deployment struct {
 	ModuleVersion     string
 	OpenTofuVersion   string
 	PullRequestURL    string
+	BranchCheck       *domain.BranchCheck
 	Failure           *domain.Failure
 	Verification      jsontext.Value
 	StartedAt         time.Time
@@ -147,7 +148,7 @@ func (l *Lock) CreateDeployment(d Deployment) error {
 	d.Settled = true
 	d.UpdatedAt = d.StartedAt
 	d.FinishedAt = time.Time{}
-	failure, verification, err := encodeResults(d)
+	failure, verification, branch, err := encodeResults(d)
 	if err != nil {
 		return err
 	}
@@ -160,7 +161,7 @@ func (l *Lock) CreateDeployment(d Deployment) error {
 			d.ApprovalMethod, d.ApprovedAt = a.Method, a.ApprovedAt
 		}
 		if _, err := tx.Exec(`INSERT INTO deployments (`+deploymentColumns+`) VALUES (`+placeholders(deploymentColumnCount)+`)`,
-			deploymentValues(d, failure, verification)...); err != nil {
+			deploymentValues(d, failure, verification, branch)...); err != nil {
 			return err
 		}
 		return insertStage(tx, d.ID, d.State, d.StartedAt)
@@ -171,18 +172,18 @@ func (l *Lock) UpdateDeployment(d Deployment) error {
 	if err := l.held(); err != nil {
 		return err
 	}
-	failure, verification, err := encodeResults(d)
+	failure, verification, branch, err := encodeResults(d)
 	if err != nil {
 		return err
 	}
 	result, err := l.project.db.Exec(`UPDATE deployments SET
 		plan_id = ?, release_id = ?, previous_release_id = ?, repository = ?, branch = ?, commit_sha = ?,
 		build_fingerprint = ?, artifact_checksum = ?, plan_hash = ?,
-		cli_version = ?, module_version = ?, opentofu_version = ?, pull_request_url = ?, failure = ?, verification = ?
+		cli_version = ?, module_version = ?, opentofu_version = ?, pull_request_url = ?, failure = ?, verification = ?, branch_check = ?
 		WHERE deployment_id = ?`,
 		d.PlanID, d.ReleaseID, d.PreviousReleaseID, d.Repository, d.Branch, d.CommitSHA,
 		d.BuildFingerprint, d.ArtifactChecksum, d.PlanHash,
-		d.CLIVersion, d.ModuleVersion, d.OpenTofuVersion, d.PullRequestURL, failure, verification, d.ID)
+		d.CLIVersion, d.ModuleVersion, d.OpenTofuVersion, d.PullRequestURL, failure, verification, branch, d.ID)
 	if err != nil {
 		return stateError("cannot write deployment "+string(d.ID), err)
 	}
@@ -289,16 +290,17 @@ func (p *Project) Stages(id domain.DeploymentID) ([]Stage, error) {
 
 const deploymentColumns = `deployment_id, operation, state, settled, plan_id, release_id, previous_release_id, repository,
 	branch, commit_sha, build_fingerprint, artifact_checksum, plan_hash, approval_id, approval_method, approved_at,
-	cli_version, module_version, opentofu_version, pull_request_url, failure, verification, started_at, updated_at, finished_at`
+	cli_version, module_version, opentofu_version, pull_request_url, failure, verification, started_at, updated_at, finished_at,
+	branch_check`
 
-const deploymentColumnCount = 25
+const deploymentColumnCount = 26
 
-func deploymentValues(d Deployment, failure, verification string) []any {
+func deploymentValues(d Deployment, failure, verification, branch string) []any {
 	return []any{
 		d.ID, d.Operation, d.State, d.Settled, d.PlanID, d.ReleaseID, d.PreviousReleaseID, d.Repository,
 		d.Branch, d.CommitSHA, d.BuildFingerprint, d.ArtifactChecksum, d.PlanHash, d.ApprovalID, d.ApprovalMethod, formatTime(d.ApprovedAt),
 		d.CLIVersion, d.ModuleVersion, d.OpenTofuVersion, d.PullRequestURL, failure, verification,
-		formatTime(d.StartedAt), formatTime(d.UpdatedAt), formatTime(d.FinishedAt),
+		formatTime(d.StartedAt), formatTime(d.UpdatedAt), formatTime(d.FinishedAt), branch,
 	}
 }
 
@@ -308,10 +310,10 @@ type scanner interface {
 
 func scanDeployment(row scanner) (Deployment, error) {
 	var d Deployment
-	var approved, failure, verification, started, updated, finished string
+	var approved, failure, verification, started, updated, finished, branch string
 	err := row.Scan(&d.ID, &d.Operation, &d.State, &d.Settled, &d.PlanID, &d.ReleaseID, &d.PreviousReleaseID, &d.Repository,
 		&d.Branch, &d.CommitSHA, &d.BuildFingerprint, &d.ArtifactChecksum, &d.PlanHash, &d.ApprovalID, &d.ApprovalMethod, &approved,
-		&d.CLIVersion, &d.ModuleVersion, &d.OpenTofuVersion, &d.PullRequestURL, &failure, &verification, &started, &updated, &finished)
+		&d.CLIVersion, &d.ModuleVersion, &d.OpenTofuVersion, &d.PullRequestURL, &failure, &verification, &started, &updated, &finished, &branch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Deployment{}, err
 	}
@@ -344,24 +346,37 @@ func scanDeployment(row scanner) (Deployment, error) {
 	if verification != "" {
 		d.Verification = jsontext.Value(verification)
 	}
+	if branch != "" {
+		d.BranchCheck = &domain.BranchCheck{}
+		if err := json.Unmarshal([]byte(branch), d.BranchCheck); err != nil {
+			return Deployment{}, stateError("cannot read the branch check of "+string(d.ID), err)
+		}
+	}
 	return d, nil
 }
 
-func encodeResults(d Deployment) (failure, verification string, err error) {
+func encodeResults(d Deployment) (failure, verification, branch string, err error) {
 	if d.Failure != nil {
 		data, err := json.Marshal(d.Failure)
 		if err != nil {
-			return "", "", domain.Errorf(domain.CodeInvalidInput, "cannot encode the failure: %v", err)
+			return "", "", "", domain.Errorf(domain.CodeInvalidInput, "cannot encode the failure: %v", err)
 		}
 		failure = string(data)
 	}
 	if len(d.Verification) > 0 {
 		if !d.Verification.IsValid() {
-			return "", "", domain.Errorf(domain.CodeInvalidInput, "the verification result is not JSON")
+			return "", "", "", domain.Errorf(domain.CodeInvalidInput, "the verification result is not JSON")
 		}
 		verification = string(d.Verification)
 	}
-	return failure, verification, nil
+	if d.BranchCheck != nil {
+		data, err := json.Marshal(d.BranchCheck)
+		if err != nil {
+			return "", "", "", domain.Errorf(domain.CodeInvalidInput, "cannot encode the branch check: %v", err)
+		}
+		branch = string(data)
+	}
+	return failure, verification, branch, nil
 }
 
 func (p *Project) transaction(fn func(tx *sql.Tx) error) error {

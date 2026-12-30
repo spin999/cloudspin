@@ -37,6 +37,7 @@ type CloudAdapter struct {
 	Module   InfrastructureModule
 	Releases ReleaseStore
 	Pointer  LivePointer
+	Finder   ResourceFinder
 }
 
 type InfrastructureModule interface {
@@ -87,6 +88,7 @@ type ReleaseStore interface {
 	Upload(ctx context.Context, site Site, id domain.ReleaseID, files ArtifactFiles, progress func(uploaded, total int64)) error
 	Manifest(ctx context.Context, site Site, id domain.ReleaseID) (domain.ArtifactManifest, error)
 	Releases(ctx context.Context, site Site) ([]domain.ReleaseID, error)
+	Delete(ctx context.Context, site Site, id domain.ReleaseID, keep []domain.ArtifactManifest) error
 }
 
 type LiveRelease struct {
@@ -97,4 +99,14 @@ type LiveRelease struct {
 type LivePointer interface {
 	Read(ctx context.Context, site Site) (LiveRelease, error)
 	Write(ctx context.Context, site Site, to domain.ReleaseID, ifVersion string) error
+}
+
+type CloudResource struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+type ResourceFinder interface {
+	Managed(ctx context.Context, target CloudTarget) ([]CloudResource, error)
+	Types() []string
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -268,4 +269,11 @@ func (r repository) hasCommits(ctx context.Context) (bool, error) {
 		err = unreadable(ctx, err)
 	}
 	return found, err
+}
+
+func (g Git) Commits(ctx context.Context, projectRoot string, from, to domain.CommitSHA) ([]domain.Commit, error) {
+	if !from.Valid() || !to.Valid() {
+		return nil, domain.Errorf(domain.CodeInvalidInput, "The commits are not full commit SHAs.")
+	}
+	return open(g.Stream, projectRoot).log(ctx, "--max-count="+strconv.Itoa(maxCommits), string(from)+".."+string(to))
 }
