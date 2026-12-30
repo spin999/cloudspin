@@ -25,12 +25,16 @@ func (l *Lock) SaveRelease(r Release) error {
 	if !r.ReleaseID.Valid() {
 		return domain.Errorf(domain.CodeInvalidInput, "%q is not a release ID", r.ReleaseID)
 	}
-	_, err := l.project.db.Exec(`INSERT INTO releases (release_id, deployment_id, branch, commit_sha, build_fingerprint,
-		artifact_checksum, published_at, verified_at, rolled_back, retained) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+	result, err := l.project.db.Exec(`INSERT INTO releases (release_id, deployment_id, branch, commit_sha, build_fingerprint,
+		artifact_checksum, published_at, verified_at, rolled_back, retained) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+		ON CONFLICT (release_id) DO UPDATE SET verified_at = excluded.verified_at WHERE releases.deployment_id = excluded.deployment_id`,
 		r.ReleaseID, r.DeploymentID, r.Branch, r.CommitSHA, r.BuildFingerprint, r.ArtifactChecksum,
 		formatTime(r.PublishedAt), formatTime(r.VerifiedAt), r.RolledBack)
 	if err != nil {
 		return stateError("cannot save release "+string(r.ReleaseID), err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return domain.Errorf(domain.CodeStateInvalid, "release %s belongs to another deployment", r.ReleaseID)
 	}
 	return nil
 }
@@ -54,6 +58,19 @@ func (l *Lock) Succeed(id domain.DeploymentID, live domain.ReleaseID, at time.Ti
 			return err
 		}
 		_, err := tx.Exec(`UPDATE project SET live_release_id = ? WHERE id = 1`, live)
+		return err
+	})
+}
+
+func (l *Lock) SetLive(id domain.ReleaseID) error {
+	if err := l.held(); err != nil {
+		return err
+	}
+	return l.project.transaction(func(tx *sql.Tx) error {
+		if err := requireRelease(tx, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE project SET live_release_id = ? WHERE id = 1`, id)
 		return err
 	})
 }

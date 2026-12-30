@@ -3,14 +3,14 @@ module getspin
 go 1.27
 
 require (
-	github.com/aws/aws-sdk-go-v2 v1.51.3
+	github.com/aws/aws-sdk-go-v2 v1.51.5
 	github.com/aws/aws-sdk-go-v2/config v1.34.4
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.18
 	github.com/aws/aws-sdk-go-v2/service/cloudfrontkeyvaluestore v1.25.4
 	github.com/aws/aws-sdk-go-v2/service/iam v1.72.4
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.4
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.4
-	github.com/aws/smithy-go v1.33.0
+	github.com/aws/smithy-go v1.33.1
 	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
@@ -22,9 +22,10 @@ require (
 require (
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.3 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.4 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.21 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.21 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.23 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.23 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.21 // indirect
+	github.com/aws/aws-sdk-go-v2/service/cloudfront v1.81.4 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.33 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.22 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.21 // indirect

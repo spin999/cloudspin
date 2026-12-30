@@ -129,6 +129,9 @@ func (r *runner) execute(ctx context.Context, action func(context.Context, *sess
 	if err != nil {
 		return err
 	}
+	if background, ok := s.engine.(interface{ Wait() }); ok {
+		defer background.Wait()
+	}
 	out, err := action(ctx, s)
 	if err != nil {
 		return err

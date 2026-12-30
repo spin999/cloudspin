@@ -186,3 +186,37 @@ func useApproval(tx *sql.Tx, approval domain.ApprovalID, at time.Time) (domain.A
 	}
 	return a, nil
 }
+
+func (p *Project) ApprovalsFor(hash string) ([]domain.Approval, error) {
+	rows, err := p.db.Query(`SELECT approval_id, subject_hash, method, approved_at, expires_at, coalesce(used_at, '')
+		FROM approvals WHERE subject_hash = ? AND used_at IS NULL ORDER BY approved_at DESC, approval_id DESC`, hash)
+	if err != nil {
+		return nil, stateError("cannot read the approvals", err)
+	}
+	defer rows.Close()
+	var list []domain.Approval
+	for rows.Next() {
+		a, err := scanApproval(rows, "")
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, stateError("cannot read the approvals", err)
+	}
+	return list, nil
+}
+
+func (l *Lock) UseApproval(id domain.ApprovalID, at time.Time) (domain.Approval, error) {
+	if err := l.held(); err != nil {
+		return domain.Approval{}, err
+	}
+	var used domain.Approval
+	err := l.project.transaction(func(tx *sql.Tx) error {
+		var err error
+		used, err = useApproval(tx, id, at)
+		return err
+	})
+	return used, err
+}

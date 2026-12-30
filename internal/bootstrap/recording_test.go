@@ -14,7 +14,7 @@ func TestSimulationsAreRecordedLikeDeployments(t *testing.T) {
 	folder := filepath.Join(t.TempDir(), "simulations")
 	root, ctx := t.TempDir(), t.Context()
 	for scenario, want := range map[string]domain.State{"success": domain.StateSucceeded, "release": domain.StateSucceeded, "verification-fails": domain.StateReverted} {
-		e, approvals, err := bootstrap.New(scenario, folder)
+		e, approvals, err := bootstrap.New(bootstrap.Options{Scenario: scenario, Simulations: folder})
 		if err != nil {
 			t.Fatal(err)
 		}

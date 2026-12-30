@@ -19,7 +19,7 @@ check-sandbox:
 
 # Checks the AWS login, and creates and destroys real infrastructure, in a real account. Set AWS_PROFILE, GETSPIN_TEST_AWS_ACCOUNT and GETSPIN_TEST_AWS_REGION.
 check-aws:
-	GETSPIN_TEST_AWS=1 go test -race -count=1 -run Live -v -timeout 60m ./internal/awscloud ./internal/infrastructure
+	GETSPIN_TEST_AWS=1 go test -race -count=1 -run Live -v -timeout 60m ./internal/awscloud ./internal/infrastructure ./internal/orchestrator
 
 # Rewrites the sample files in testdata after a deliberate contract change.
 samples:

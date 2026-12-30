@@ -33,6 +33,7 @@ var setupPermissions = []string{
 	"cloudfront:CreateKeyValueStore", "cloudfront:DescribeKeyValueStore", "cloudfront:UpdateKeyValueStore", "cloudfront:DeleteKeyValueStore",
 	"cloudfront:CreateDistribution", "cloudfront:CreateDistributionWithTags", "cloudfront:GetDistribution", "cloudfront:UpdateDistribution", "cloudfront:DeleteDistribution",
 	"cloudfront:TagResource", "cloudfront:UntagResource", "cloudfront:ListTagsForResource",
+	"cloudfront:ListDistributions", "cloudfront:ListOriginAccessControls", "cloudfront:ListFunctions", "cloudfront:ListKeyValueStores",
 }
 
 type Module struct{}

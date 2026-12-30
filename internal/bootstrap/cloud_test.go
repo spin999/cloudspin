@@ -80,7 +80,7 @@ func TestDevelopmentEngineChecksCloudAuth(t *testing.T) {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
 	}
-	eng, _, err := New("", "")
+	eng, _, err := New(Options{Records: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
