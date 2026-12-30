@@ -237,6 +237,8 @@ pre, .lines { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Cons
 
 .review { width: min(42rem, 100vw - 2rem); max-height: min(46rem, 100dvh - 2rem); margin: auto; padding: 0; border: 0; border-radius: 28px; background: var(--card); color: inherit; box-shadow: 0 24px 80px rgb(0 0 0 / .35); overflow: hidden; }
 .review[open] { display: flex; flex-direction: column; }
+/* The page behind an open window stays where it is. */
+html:has(.review[open]) { overflow: hidden; }
 .review::backdrop { background: rgb(16 18 17 / .5); }
 .review header, .review footer { flex: none; display: flex; align-items: center; gap: .75rem; padding: 1.1rem 1.5rem; }
 .review header { justify-content: space-between; }
@@ -246,7 +248,7 @@ pre, .lines { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Cons
 @media (max-width: 30rem) { .review footer button { flex: 1; padding-inline: .5rem; } }
 .close { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--field); }
 .close svg { width: 1.1rem; height: 1.1rem; }
-.plan { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 1.5rem 1.25rem; display: grid; gap: 1.1rem; }
+.plan { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 1.5rem 1.25rem; display: grid; gap: 1.1rem; }
 .plan h3 { font-size: .9375rem; font-weight: 600; margin-bottom: .3rem; }
 .plan ul { list-style: none; padding: 0; margin: 0; }
 .plan li { padding: .3rem 0; font-size: .9375rem; overflow-wrap: anywhere; white-space: pre-wrap; }
