@@ -27,14 +27,8 @@ func migrate(db *sql.DB) error {
 		return stateError("cannot read the project records", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS schema (version INTEGER NOT NULL)`); err != nil {
-		return stateError("cannot read the project records", err)
-	}
-	version := 0
-	err = tx.QueryRow(`SELECT version FROM schema`).Scan(&version)
-	if errors.Is(err, sql.ErrNoRows) {
-		_, err = tx.Exec(`INSERT INTO schema (version) VALUES (0)`)
-	}
+
+	version, err := currentVersion(tx)
 	if err != nil {
 		return stateError("cannot read the project records", err)
 	}
@@ -51,25 +45,45 @@ func migrate(db *sql.DB) error {
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		number, err := strconv.Atoi(strings.SplitN(path.Base(name), "_", 2)[0])
-		if err != nil {
-			return stateError("bad migration name "+name, err)
-		}
-		if number <= version {
-			continue
-		}
-		script, err := migrations.ReadFile(name)
-		if err != nil {
-			return stateError("cannot read the migrations", err)
-		}
-		if _, err := tx.Exec(string(script)); err != nil {
-			return stateError("cannot update the project records", err)
-		}
-		if _, err := tx.Exec(`UPDATE schema SET version = ?`, number); err != nil {
-			return stateError("cannot update the project records", err)
+		if err := applyMigration(tx, name, version); err != nil {
+			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
+		return stateError("cannot update the project records", err)
+	}
+	return nil
+}
+
+func currentVersion(tx *sql.Tx) (int, error) {
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS schema (version INTEGER NOT NULL)`); err != nil {
+		return 0, err
+	}
+	version := 0
+	err := tx.QueryRow(`SELECT version FROM schema`).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		_, err = tx.Exec(`INSERT INTO schema (version) VALUES (0)`)
+	}
+	return version, err
+}
+
+// applyMigration runs a file such as 001_initial.sql, unless the records already have it.
+func applyMigration(tx *sql.Tx, name string, version int) error {
+	number, err := strconv.Atoi(strings.SplitN(path.Base(name), "_", 2)[0])
+	if err != nil {
+		return stateError("bad migration name "+name, err)
+	}
+	if number <= version {
+		return nil
+	}
+	script, err := migrations.ReadFile(name)
+	if err != nil {
+		return stateError("cannot read the migrations", err)
+	}
+	if _, err := tx.Exec(string(script)); err != nil {
+		return stateError("cannot update the project records", err)
+	}
+	if _, err := tx.Exec(`UPDATE schema SET version = ?`, number); err != nil {
 		return stateError("cannot update the project records", err)
 	}
 	return nil

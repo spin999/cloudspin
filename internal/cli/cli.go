@@ -203,22 +203,25 @@ func (r *runner) report(ctx context.Context, err error) domain.ExitCode {
 	}
 	if r.json {
 		_ = r.writeJSON(envelope{Error: new(known.Payload())})
-		return known.Code.ExitCode()
-	}
-	fmt.Fprintf(r.env.Stderr, "Error: %s\n", terminal.Clean(known.Message))
-	if printed, ok := known.Details.(domain.ProgramOutput); ok {
-		fmt.Fprintln(r.env.Stderr, terminal.CleanBlock(printed.Output))
-	}
-	if known.NextStep != "" {
-		for i, line := range strings.Split(known.NextStep, "\n") {
-			label := "Next: "
-			if i > 0 {
-				label = "      "
-			}
-			fmt.Fprintf(r.env.Stderr, "%s%s\n", label, terminal.Clean(line))
-		}
+	} else {
+		printError(r.env.Stderr, known)
 	}
 	return known.Code.ExitCode()
+}
+
+func printError(w io.Writer, e *domain.Error) {
+	fmt.Fprintf(w, "Error: %s\n", terminal.Clean(e.Message))
+	if printed, ok := e.Details.(domain.ProgramOutput); ok {
+		fmt.Fprintln(w, terminal.CleanBlock(printed.Output))
+	}
+	if e.NextStep == "" {
+		return
+	}
+	label := "Next: "
+	for line := range strings.SplitSeq(e.NextStep, "\n") {
+		fmt.Fprintf(w, "%s%s\n", label, terminal.Clean(line))
+		label = "      "
+	}
 }
 
 // cancellation reports whether the developer stopped the command, and what to tell them.

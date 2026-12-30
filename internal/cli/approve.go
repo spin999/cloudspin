@@ -24,30 +24,42 @@ func withApproval[T any](ctx context.Context, s *session, approveRelease bool, r
 		if invalid := request.Validate().Err(domain.CodeApprovalMismatch, "The approval request"); invalid != nil {
 			return none, invalid
 		}
-		method := domain.ApprovedInTerminal
-		deploy, isDeploy := request.Subject.(domain.DeploySubject)
-		switch {
-		case approveRelease && isDeploy && deploy.Routine && answered == "":
-			method = domain.ApprovedByFlag
-		case !s.interactive:
-			return none, err
-		default:
-			if answered != "" {
-				s.info("This changed since you answered, so please check it again.")
-			}
-			agreed, err := s.askDeveloper(ctx, request)
-			if err != nil {
+
+		method := domain.ApprovedByFlag
+		if !approveRelease || !isRoutineRelease(request) || answered != "" {
+			if !s.interactive {
 				return none, err
 			}
-			if !agreed {
-				return none, errCancelled
+			if err := s.mustAgree(ctx, request, answered != ""); err != nil {
+				return none, err
 			}
+			method = domain.ApprovedInTerminal
 		}
 		if _, err := s.approvals.Approve(ctx, s.root, request.RequestID, method); err != nil {
 			return none, err
 		}
 		answered = request.SubjectHash
 	}
+}
+
+// mustAgree returns an error unless the developer agrees to the request.
+func (s *session) mustAgree(ctx context.Context, request domain.ApprovalRequest, changed bool) error {
+	if changed {
+		s.info("This changed since you answered, so please check it again.")
+	}
+	agreed, err := s.askDeveloper(ctx, request)
+	if err != nil {
+		return err
+	}
+	if !agreed {
+		return errCancelled
+	}
+	return nil
+}
+
+func isRoutineRelease(request domain.ApprovalRequest) bool {
+	deploy, ok := request.Subject.(domain.DeploySubject)
+	return ok && deploy.Routine
 }
 
 // askDeveloper shows exactly what will happen and returns the developer's answer.

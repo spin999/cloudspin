@@ -69,8 +69,7 @@ func (c Control) Start(ctx context.Context, port int) (address string, started b
 	if err != nil {
 		return "", false, err
 	}
-	build, running := c.ask(ctx, saved)
-	if running {
+	if build, running := c.ask(ctx, saved); running {
 		if build == c.build() && (port == 0 || port == saved.Port) {
 			return saved.url(), false, nil
 		}
@@ -89,22 +88,35 @@ func (c Control) Start(ctx context.Context, port int) (address string, started b
 	if err := c.launch(port); err != nil {
 		return "", false, err
 	}
+	address, err = c.awaitStart(ctx)
+	return address, err == nil, err
+}
+
+// awaitStart waits until the dashboard answers and returns its address.
+func (c Control) awaitStart(ctx context.Context) (string, error) {
 	deadline := time.Now().Add(startLimit)
 	for time.Now().Before(deadline) && ctx.Err() == nil {
-		if saved, found, err := c.load(); err == nil && found {
-			if _, running := c.ask(ctx, saved); running {
-				return saved.url(), true, nil
-			}
+		if address, ok := c.runningAddress(ctx); ok {
+			return address, nil
 		}
 		time.Sleep(pollInterval)
 	}
 	if ctx.Err() != nil {
-		return "", false, ctx.Err()
+		return "", ctx.Err()
 	}
-	return "", false, &domain.Error{
+	return "", &domain.Error{
 		Code: domain.CodeInternal, Message: "The dashboard did not start.",
 		NextStep: "See " + filepath.Join(c.Dir, logFile) + " for the reason.",
 	}
+}
+
+func (c Control) runningAddress(ctx context.Context) (string, bool) {
+	saved, found, err := c.load()
+	if err != nil || !found {
+		return "", false
+	}
+	_, running := c.ask(ctx, saved)
+	return saved.url(), running
 }
 
 // launch runs "getspin dashboard serve" so that it outlives this process.

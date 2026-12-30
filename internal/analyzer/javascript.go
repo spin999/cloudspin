@@ -165,29 +165,37 @@ func optionAt(src string, start, end int) (option, bool) {
 	if start > 0 && isQuote(src[start-1]) && end < len(src) && src[end] == src[start-1] {
 		start, end = start-1, end+1
 	}
-	if start > 0 && (isIdentifier(src[start-1]) || src[start-1] == '.') || end < len(src) && isIdentifier(src[end]) {
+	partOfName := start > 0 && (isIdentifier(src[start-1]) || src[start-1] == '.') || end < len(src) && isIdentifier(src[end])
+	if partOfName {
 		return option{}, false
 	}
-	rest := strings.TrimLeft(src[end:], " \t\r\n")
-	if rest == "" {
-		return option{}, false
+	rest := skipSpace(src[end:])
+	if value, ok := strings.CutPrefix(rest, ":"); ok {
+		return readValue(skipSpace(value)), true
 	}
-	switch rest[0] {
-	case ',', '}': // Shorthand: the value is a variable.
-		return option{kind: optionComputed}, true
-	case ':':
-		rest = strings.TrimLeft(rest[1:], " \t\r\n")
-	default:
-		return option{}, false
+	if strings.HasPrefix(rest, ",") || strings.HasPrefix(rest, "}") {
+		return option{kind: optionComputed}, true // Shorthand: the value is a variable.
 	}
-	if rest != "" && isQuote(rest[0]) {
-		if end := endOfString(rest, 0); end > 0 && afterLiteral.MatchString(rest[end:]) {
-			if value := rest[1 : end-1]; !strings.ContainsAny(value, "\\\n$") {
-				return option{kind: optionLiteral, value: value}, true
-			}
-		}
+	return option{}, false
+}
+
+func skipSpace(src string) string { return strings.TrimLeft(src, " \t\r\n") }
+
+// readValue recognizes a plain string. Anything else counts as computed.
+func readValue(src string) option {
+	computed := option{kind: optionComputed}
+	if src == "" || !isQuote(src[0]) {
+		return computed
 	}
-	return option{kind: optionComputed}, true
+	end := endOfString(src, 0)
+	if end <= 0 || !afterLiteral.MatchString(src[end:]) {
+		return computed
+	}
+	value := src[1 : end-1]
+	if strings.ContainsAny(value, "\\\n$") {
+		return computed
+	}
+	return option{kind: optionLiteral, value: value}
 }
 
 func isIdentifier(c byte) bool {

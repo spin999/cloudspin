@@ -36,7 +36,27 @@ func (s *session) setUp(ctx context.Context) (changed bool, err error) {
 	if !s.interactive {
 		return false, unavailable(plan.Problem, "Run getspin setup in a terminal.")
 	}
+	agreed, err := s.askToSetUp(ctx, plan)
+	if err != nil {
+		return false, err
+	}
+	if !agreed {
+		return false, cancelled{"Cancelled. Nothing was installed or started."}
+	}
 
+	for _, step := range plan.Steps {
+		if err := s.runSetupStep(ctx, step); err != nil {
+			return true, err
+		}
+	}
+	ready, err := planner.AwaitReady(ctx, s.Wait)
+	if err == nil && !ready {
+		err = unavailable("The container runtime did not become ready.", "Check it for messages, then run getspin setup again.")
+	}
+	return true, err
+}
+
+func (s *session) askToSetUp(ctx context.Context, plan setup.Plan) (bool, error) {
 	var p present.Page
 	p.Line("%s", plan.Problem)
 	p.Line("getSpin will:")
@@ -45,29 +65,21 @@ func (s *session) setUp(ctx context.Context) (changed bool, err error) {
 		p.Line("      %s", step)
 	}
 	s.info(p.String())
-	agreed, err := s.Prompt.Confirm(ctx, "Continue?")
-	if err != nil {
-		return false, err
+	return s.Prompt.Confirm(ctx, "Continue?")
+}
+
+func (s *session) runSetupStep(ctx context.Context, step setup.Step) error {
+	err := s.Streamer.Stream(ctx, command.Cmd{Program: step.Program, Args: step.Args, Stdout: s.Stderr, Stderr: s.Stderr})
+	if err == nil {
+		return nil
 	}
-	if !agreed {
-		return false, cancelled{"Cancelled. Nothing was installed or started."}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	for _, step := range plan.Steps {
-		if err := s.Streamer.Stream(ctx, command.Cmd{Program: step.Program, Args: step.Args, Stdout: s.Stderr, Stderr: s.Stderr}); err != nil {
-			if ctx.Err() != nil {
-				return true, ctx.Err()
-			}
-			return true, &domain.Error{
-				Code: domain.CodeSandboxUnavailable, Message: "This step failed: " + step.String(),
-				NextStep: "Read the messages above, fix the problem, and run getspin setup again.", Err: err,
-			}
-		}
+	return &domain.Error{
+		Code: domain.CodeSandboxUnavailable, Message: "This step failed: " + step.String(),
+		NextStep: "Read the messages above, fix the problem, and run getspin setup again.", Err: err,
 	}
-	ready, err := planner.AwaitReady(ctx, s.Wait)
-	if err == nil && !ready {
-		err = unavailable("The container runtime did not become ready.", "Check it for messages, then run getspin setup again.")
-	}
-	return true, err
 }
 
 func unavailable(problem, next string) error {

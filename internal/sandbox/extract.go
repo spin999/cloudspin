@@ -32,31 +32,36 @@ func extract(archive io.Reader, into string, limits Limits) (files int, err erro
 		if err != nil {
 			return files, err
 		}
-		_, name, _ := strings.Cut(strings.TrimSuffix(header.Name, "/"), "/")
-		if name == "" && header.Typeflag == tar.TypeDir {
-			continue // The output directory itself.
-		}
-		if !domain.ValidRelativePath(name) {
-			return files, rejected(header.Name, "is not a usable file name")
-		}
-		switch header.Typeflag {
-		case tar.TypeDir:
-			err = root.MkdirAll(name, 0o755)
-		case tar.TypeReg:
+		if header.Typeflag == tar.TypeReg {
 			files++
 			total += header.Size
-			if files > limits.OutputFiles || total > limits.OutputBytes {
-				return files, domain.Errorf(domain.CodeArtifactInvalid, "The build output is too large. The limits are %d files and %d MB.", limits.OutputFiles, limits.OutputBytes>>20)
-			}
-			err = writeFile(root, name, reader)
-		case tar.TypeSymlink, tar.TypeLink:
-			return files, rejected(name, "is a link")
-		default:
-			return files, rejected(name, "is not a regular file")
 		}
-		if err != nil {
+		if files > limits.OutputFiles || total > limits.OutputBytes {
+			return files, domain.Errorf(domain.CodeArtifactInvalid, "The build output is too large. The limits are %d files and %d MB.", limits.OutputFiles, limits.OutputBytes>>20)
+		}
+		if err := extractEntry(root, header, reader); err != nil {
 			return files, err
 		}
+	}
+}
+
+func extractEntry(root *os.Root, header *tar.Header, content io.Reader) error {
+	_, name, _ := strings.Cut(strings.TrimSuffix(header.Name, "/"), "/")
+	if name == "" && header.Typeflag == tar.TypeDir {
+		return nil // The output directory itself.
+	}
+	if !domain.ValidRelativePath(name) {
+		return rejected(header.Name, "is not a usable file name")
+	}
+	switch header.Typeflag {
+	case tar.TypeDir:
+		return root.MkdirAll(name, 0o755)
+	case tar.TypeReg:
+		return writeFile(root, name, content)
+	case tar.TypeSymlink, tar.TypeLink:
+		return rejected(name, "is a link")
+	default:
+		return rejected(name, "is not a regular file")
 	}
 }
 

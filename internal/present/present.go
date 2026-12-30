@@ -106,45 +106,7 @@ func Subject(subject domain.Subject) string {
 	var p Page
 	switch s := subject.(type) {
 	case domain.OpenPullRequestSubject:
-		from := s.SourceBranch
-		if s.CreatesBranch {
-			from += " (new; you will be switched to it)"
-		}
-		will := "open the pull request"
-		switch {
-		case s.UpdatesPullRequest > 0:
-			will = fmt.Sprintf("so add to pull request #%d", s.UpdatesPullRequest)
-			p.Line("Add to pull request #%d in %s", s.UpdatesPullRequest, s.Repository)
-		case s.PushOnly:
-			will = "stop there"
-			p.Line("Push a branch to %s", s.Repository)
-		default:
-			p.Line("Open a pull request in %s", s.Repository)
-		}
-		p.Row("Into", "%s", s.DeploymentBranch)
-		p.Row("From", "%s", from)
-		p.Row("Title", "%s", s.Title)
-		p.Block("Description", s.Body)
-		if len(s.Files) > 0 {
-			p.Block("Commit message", s.CommitMessage)
-		}
-		p.List("Files to commit", s.Files)
-		p.List("Existing commits to push", Each(s.UnpushedCommits, Commit))
-		if s.DiffSummary != "" {
-			p.Row("In total", "%s", s.DiffSummary)
-		}
-		p.List("WARNING: check this before it leaves your machine", s.Warnings)
-		if len(s.Files) > 0 {
-			p.Line("  This will commit the files, push the branch and %s.", will)
-		} else {
-			p.Line("  This will push the branch and %s.", will)
-		}
-		if s.UpdatesPullRequest > 0 {
-			p.Line("  The title and description of the pull request stay as they are.")
-		}
-		if s.PushOnly {
-			p.Line("  getSpin opens pull requests only on GitHub, so you then open it yourself.")
-		}
+		p.pullRequest(s)
 	case domain.MergePullRequestSubject:
 		p.Line("Merge pull request #%d in %s", s.Number, s.Repository)
 		p.Row("Into", "%s", s.DeploymentBranch)
@@ -169,6 +131,50 @@ func Subject(subject domain.Subject) string {
 		panic(fmt.Sprintf("present: no way to show %T", subject))
 	}
 	return p.String()
+}
+
+func (p *Page) pullRequest(s domain.OpenPullRequestSubject) {
+	var then string
+	switch {
+	case s.UpdatesPullRequest > 0:
+		p.Line("Add to pull request #%d in %s", s.UpdatesPullRequest, s.Repository)
+		then = fmt.Sprintf("so add to pull request #%d", s.UpdatesPullRequest)
+	case s.PushOnly:
+		p.Line("Push a branch to %s", s.Repository)
+		then = "stop there"
+	default:
+		p.Line("Open a pull request in %s", s.Repository)
+		then = "open the pull request"
+	}
+	from := s.SourceBranch
+	if s.CreatesBranch {
+		from += " (new; you will be switched to it)"
+	}
+	p.Row("Into", "%s", s.DeploymentBranch)
+	p.Row("From", "%s", from)
+	p.Row("Title", "%s", s.Title)
+	p.Block("Description", s.Body)
+	if len(s.Files) > 0 {
+		p.Block("Commit message", s.CommitMessage)
+	}
+	p.List("Files to commit", s.Files)
+	p.List("Existing commits to push", Each(s.UnpushedCommits, Commit))
+	if s.DiffSummary != "" {
+		p.Row("In total", "%s", s.DiffSummary)
+	}
+	p.List("WARNING: check this before it leaves your machine", s.Warnings)
+
+	if len(s.Files) > 0 {
+		p.Line("  This will commit the files, push the branch and %s.", then)
+	} else {
+		p.Line("  This will push the branch and %s.", then)
+	}
+	if s.UpdatesPullRequest > 0 {
+		p.Line("  The title and description of the pull request stay as they are.")
+	}
+	if s.PushOnly {
+		p.Line("  getSpin opens pull requests only on GitHub, so you then open it yourself.")
+	}
 }
 
 // Plans finds a plan by its ID.

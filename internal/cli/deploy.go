@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,21 +38,14 @@ type deployment struct {
 func (d *deployment) run(ctx context.Context, planID domain.PlanID) (result, error) {
 	for {
 		if planID == "" {
-			waiting, err := d.settleLocalChanges(ctx)
-			if err != nil {
+			var done *result
+			var err error
+			if planID, done, err = d.newPlan(ctx); err != nil {
 				return result{}, err
 			}
-			if waiting != nil {
-				return awaitingMerge(*waiting), nil
+			if done != nil {
+				return *done, nil
 			}
-			planned, err := d.createPlan(ctx)
-			if err != nil {
-				return result{}, err
-			}
-			if planned.State == domain.StateNoChange {
-				return deployed(planned), nil
-			}
-			planID = planned.PlanID
 		}
 		status, rebuild, err := d.deployPlan(ctx, planID)
 		if err != nil {
@@ -67,25 +61,38 @@ func (d *deployment) run(ctx context.Context, planID domain.PlanID) (result, err
 
 // planOnly builds a plan and shows it without starting it.
 func (d *deployment) planOnly(ctx context.Context) (result, error) {
-	waiting, err := d.settleLocalChanges(ctx)
+	planID, done, err := d.newPlan(ctx)
 	if err != nil {
 		return result{}, err
 	}
-	if waiting != nil {
-		return awaitingMerge(*waiting), nil
+	if done != nil {
+		return *done, nil
 	}
-	planned, err := d.createPlan(ctx)
-	if err != nil {
-		return result{}, err
-	}
-	if planned.State == domain.StateNoChange {
-		return deployed(planned), nil
-	}
-	plan, err := d.engine.Plan(ctx, d.root, planned.PlanID)
+	plan, err := d.engine.Plan(ctx, d.root, planID)
 	return result{
 		data: map[string]any{"result": "planned", "plan": plan},
 		text: fmt.Sprintf("%s\n\nTo deploy it: getspin deploy --plan %s", present.Plan(plan), plan.PlanID),
 	}, err
+}
+
+// newPlan settles local changes and builds a plan. It returns a result instead of a plan
+// when there is nothing to deploy yet.
+func (d *deployment) newPlan(ctx context.Context) (domain.PlanID, *result, error) {
+	waiting, err := d.settleLocalChanges(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	if waiting != nil {
+		return "", new(awaitingMerge(*waiting)), nil
+	}
+	planned, err := d.createPlan(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	if planned.State == domain.StateNoChange {
+		return "", new(deployed(planned)), nil
+	}
+	return planned.PlanID, nil, nil
 }
 
 func awaitingMerge(pr domain.PullRequest) result {
@@ -151,10 +158,8 @@ func (s *session) follow(ctx context.Context, id domain.DeploymentID, until ...d
 			s.info(text + "...")
 		}
 		shown = status.State
-		for _, stage := range until {
-			if status.State == stage {
-				return status, nil
-			}
+		if slices.Contains(until, status.State) {
+			return status, nil
 		}
 		if status.State.Finished() {
 			return status, outcomeError(status)

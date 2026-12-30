@@ -229,7 +229,8 @@ func (d *deployment) offerMergeOnce(ctx context.Context, pr domain.PullRequest) 
 	}
 
 	const mergeNow, mergeSelf, stop = "merge", "self", "cancel"
-	answer, err := choose(ctx, d.Prompt, fmt.Sprintf("Pull request #%d is ready to merge into %s.\n%s", pr.Number, terminal.Clean(pr.DeploymentBranch), terminal.Clean(pr.URL)), []option[string]{
+	question := fmt.Sprintf("Pull request #%d is ready to merge into %s.\n%s", pr.Number, terminal.Clean(pr.DeploymentBranch), terminal.Clean(pr.URL))
+	answer, err := choose(ctx, d.Prompt, question, []option[string]{
 		{mergeNow, "Merge it now and continue deploying"},
 		{mergeSelf, "I'll review and merge it myself"},
 		{stop, "Cancel the deployment and leave the pull request open"},
@@ -243,18 +244,24 @@ func (d *deployment) offerMergeOnce(ctx context.Context, pr domain.PullRequest) 
 	case stop:
 		return pr, cancelled{fmt.Sprintf("Cancelled. Pull request #%d is still open.", pr.Number)}
 	}
-	method := pr.MergeMethods[0]
-	if len(pr.MergeMethods) > 1 {
-		var options []option[domain.MergeMethod]
-		for _, m := range pr.MergeMethods {
-			options = append(options, option[domain.MergeMethod]{m, string(m)})
-		}
-		if method, err = choose(ctx, d.Prompt, "How should it be merged?", options); err != nil {
-			return pr, err
-		}
+	method, err := d.askMergeMethod(ctx, pr.MergeMethods)
+	if err != nil {
+		return pr, err
 	}
 	in := engine.MergePullRequestInput{ProjectRoot: d.root, Number: pr.Number, HeadSHA: pr.HeadSHA, Method: method}
 	return withApproval(ctx, d.session, false, func() (domain.PullRequest, error) { return d.engine.MergePullRequest(ctx, in) })
+}
+
+// askMergeMethod asks only when the repository allows more than one method.
+func (d *deployment) askMergeMethod(ctx context.Context, methods []domain.MergeMethod) (domain.MergeMethod, error) {
+	if len(methods) == 1 {
+		return methods[0], nil
+	}
+	options := make([]option[domain.MergeMethod], len(methods))
+	for i, m := range methods {
+		options[i] = option[domain.MergeMethod]{m, string(m)}
+	}
+	return choose(ctx, d.Prompt, "How should it be merged?", options)
 }
 
 func (d *deployment) awaitChecks(ctx context.Context, pr domain.PullRequest) (domain.PullRequest, error) {

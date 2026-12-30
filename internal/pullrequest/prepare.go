@@ -38,14 +38,8 @@ type proposal struct {
 // prepare works out what to do. It leaves files, branches and the index alone.
 func (s *Service) prepare(ctx context.Context, in engine.OpenPullRequestInput, at engine.SourceLocation, report domain.SourceReport) (proposal, error) {
 	p := proposal{remote: at.Remote}
-	if !report.HasLocalChanges() {
-		return p, domain.Errorf(domain.CodeInvalidInput, "There are no local changes that are missing from %s.", at.Branch)
-	}
-	if !slices.Contains(report.Actions(), domain.ActionOpenPullRequest) {
-		return p, &domain.Error{
-			Code: domain.CodeInvalidInput, Message: "A pull request cannot be opened from the current state of the repository.",
-			NextStep: "Finish or abort the merge or rebase in progress, and check out a branch.",
-		}
+	if err := checkPossible(at, report); err != nil {
+		return p, err
 	}
 	files, untracked, err := chosenFiles(in.Files, report.Changes)
 	if err != nil {
@@ -56,50 +50,90 @@ func (s *Service) prepare(ctx context.Context, in engine.OpenPullRequestInput, a
 	}
 	p.untracked = untracked
 
-	p.repo = git.Repo{Stream: s.stream, Dir: at.ProjectRoot}
-	top, err := p.repo.Run(ctx, "rev-parse", "--show-toplevel")
+	onGitHub, err := s.findRepository(ctx, &p, at)
 	if err != nil {
-		return p, gitFailed(ctx, err)
-	}
-	p.repo.Dir = top
-	var found, sameRepository bool
-	if p.hub, sameRepository, found, err = s.identify(ctx, p.repo, at.Remote); err != nil {
 		return p, err
 	}
-	if !sameRepository {
-		return p, &domain.Error{
-			Code: domain.CodeInvalidInput, Message: "The remote " + at.Remote + " pushes to another repository than it fetches from.",
-			NextStep: "Open the pull request yourself, or use a remote with one address.",
-		}
-	}
-
 	p.subject = domain.OpenPullRequestSubject{
-		Repository: report.Repository, SourceBranch: report.CurrentBranch, DeploymentBranch: at.Branch, Files: files,
-		UnpushedCommits: report.UnpushedCommits, CommitMessage: in.CommitMessage, Title: in.Title, Body: in.Body, PushOnly: !found,
+		Repository:       report.Repository,
+		SourceBranch:     report.CurrentBranch,
+		DeploymentBranch: at.Branch,
+		Files:            files,
+		UnpushedCommits:  report.UnpushedCommits,
+		CommitMessage:    in.CommitMessage,
+		Title:            in.Title,
+		Body:             in.Body,
+		PushOnly:         !onGitHub,
 	}
-	if found {
+	if err := p.chooseBranch(ctx, in, report.CurrentBranch); err != nil {
+		return p, err
+	}
+	if onGitHub {
 		p.subject.Repository = p.hub.String()
-	}
-	switch {
-	case report.CurrentBranch == at.Branch:
-		p.subject.CreatesBranch = true
-		if p.subject.SourceBranch, err = p.freeBranch(ctx, in); err != nil {
-			return p, err
-		}
-	case in.SourceBranch != "" && in.SourceBranch != report.CurrentBranch:
-		return p, domain.Errorf(domain.CodeInvalidInput, "You are on branch %s, so the pull request must come from it.", report.CurrentBranch)
-	}
-	if found {
 		// This also finds out, before anything is changed, whether the login works.
 		existing, err := p.hub.findOpen(ctx, p.subject.SourceBranch, at.Branch)
 		if err != nil {
 			return p, err
 		}
 		if existing.Number > 0 {
-			p.subject.UpdatesPullRequest, p.subject.Title, p.subject.Body = existing.Number, existing.Title, ""
+			p.subject.UpdatesPullRequest = existing.Number
+			p.subject.Title = existing.Title
+			p.subject.Body = ""
 		}
 	}
 	return p, p.describe(ctx, string(report.RemoteHead.SHA), report.Changes)
+}
+
+func checkPossible(at engine.SourceLocation, report domain.SourceReport) error {
+	if !report.HasLocalChanges() {
+		return domain.Errorf(domain.CodeInvalidInput, "There are no local changes that are missing from %s.", at.Branch)
+	}
+	if !slices.Contains(report.Actions(), domain.ActionOpenPullRequest) {
+		return &domain.Error{
+			Code: domain.CodeInvalidInput, Message: "A pull request cannot be opened from the current state of the repository.",
+			NextStep: "Finish or abort the merge or rebase in progress, and check out a branch.",
+		}
+	}
+	return nil
+}
+
+// findRepository fills in where p works, and reports whether that is on GitHub.
+func (s *Service) findRepository(ctx context.Context, p *proposal, at engine.SourceLocation) (onGitHub bool, err error) {
+	p.repo = git.Repo{Stream: s.stream, Dir: at.ProjectRoot}
+	top, err := p.repo.Run(ctx, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false, gitFailed(ctx, err)
+	}
+	p.repo.Dir = top
+
+	hub, sameRepository, found, err := s.identify(ctx, p.repo, at.Remote)
+	if err != nil {
+		return false, err
+	}
+	if !sameRepository {
+		return false, &domain.Error{
+			Code: domain.CodeInvalidInput, Message: "The remote " + at.Remote + " pushes to another repository than it fetches from.",
+			NextStep: "Open the pull request yourself, or use a remote with one address.",
+		}
+	}
+	p.hub = hub
+	return found, nil
+}
+
+// chooseBranch picks a new branch when the developer is on the deployment branch itself.
+func (p *proposal) chooseBranch(ctx context.Context, in engine.OpenPullRequestInput, current string) error {
+	if current == p.subject.DeploymentBranch {
+		name, err := p.freeBranch(ctx, in)
+		if err != nil {
+			return err
+		}
+		p.subject.SourceBranch, p.subject.CreatesBranch = name, true
+		return nil
+	}
+	if in.SourceBranch != "" && in.SourceBranch != current {
+		return domain.Errorf(domain.CodeInvalidInput, "You are on branch %s, so the pull request must come from it.", current)
+	}
+	return nil
 }
 
 // chosenFiles returns the paths to commit. A renamed file brings its old path with it,
@@ -139,39 +173,40 @@ func (p proposal) freeBranch(ctx context.Context, in engine.OpenPullRequestInput
 		if i > 1 {
 			name += "-" + itoa(i)
 		}
-		_, local, err := p.repo.Ask(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+name)
+		taken, err := p.branchExists(ctx, name)
 		if err != nil {
-			return "", gitFailed(ctx, err)
+			return "", err
 		}
-		if local {
-			continue
-		}
-		remote, err := p.repo.Run(ctx, "ls-remote", "--heads", p.remote, "refs/heads/"+name)
-		if err != nil {
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			return "", &domain.Error{Code: domain.CodeRemoteUnreachable, Message: "The branches of " + p.remote + " could not be read.", NextStep: "Check your connection.", Err: err}
-		}
-		if remote == "" {
+		if !taken {
 			return name, nil
 		}
 	}
 	return "", domain.Errorf(domain.CodeInvalidInput, "Branch %s already exists. Choose another name.", wanted)
 }
 
+func (p proposal) branchExists(ctx context.Context, name string) (bool, error) {
+	_, local, err := p.repo.Ask(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+name)
+	if err != nil {
+		return false, gitFailed(ctx, err)
+	}
+	if local {
+		return true, nil
+	}
+	remote, err := p.repo.Run(ctx, "ls-remote", "--heads", p.remote, "refs/heads/"+name)
+	if ctx.Err() != nil && err != nil {
+		return false, ctx.Err()
+	}
+	if err != nil {
+		return false, &domain.Error{Code: domain.CodeRemoteUnreachable, Message: "The branches of " + p.remote + " could not be read.", NextStep: "Check your connection.", Err: err}
+	}
+	return remote != "", nil
+}
+
 // describe computes the exact content of the commit, and what the developer should know
 // about it. The approval covers the content through DiffHash.
 func (p *proposal) describe(ctx context.Context, remoteHead string, changes []domain.LocalChange) error {
-	var err error
-	if p.head, err = p.repo.Run(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &domain.Error{
-			Code: domain.CodeInvalidInput, Message: "Your local branch has no commits yet.",
-			NextStep: "Check out " + p.subject.DeploymentBranch + " from " + p.remote + " first.", Err: err,
-		}
+	if err := p.readHead(ctx); err != nil {
+		return err
 	}
 	base, related, err := p.repo.Ask(ctx, "merge-base", remoteHead, p.head)
 	if err != nil {
@@ -180,41 +215,72 @@ func (p *proposal) describe(ctx context.Context, remoteHead string, changes []do
 	if !related {
 		return domain.Errorf(domain.CodeInvalidInput, "Your branch shares no history with %s, so a pull request is not possible.", p.subject.DeploymentBranch)
 	}
-	before, err := p.repo.Run(ctx, "rev-parse", p.head+"^{tree}")
-	if err != nil {
-		return gitFailed(ctx, err)
-	}
-	p.tree = before
-	if len(p.subject.Files) > 0 {
-		if p.tree, err = p.plannedTree(ctx); err != nil {
-			return err
-		}
-		if p.tree == before {
-			return domain.Errorf(domain.CodeInvalidInput, "The chosen files contain no changes.")
-		}
+	if err := p.readTree(ctx); err != nil {
+		return err
 	}
 	p.subject.DiffHash = domain.HashValue(struct {
 		Head string `json:"head"`
 		Tree string `json:"tree"`
 	}{p.head, p.tree})
+
 	summary, err := p.repo.Run(ctx, "diff-tree", "-M", "--shortstat", base, p.tree)
 	if err != nil {
 		return gitFailed(ctx, err)
 	}
 	p.subject.DiffSummary = strings.TrimSpace(summary)
+	p.subject.Warnings, err = p.findWarnings(ctx, remoteHead, changes)
+	return err
+}
 
+func (p *proposal) readHead(ctx context.Context) error {
+	head, err := p.repo.Run(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err == nil {
+		p.head = head
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return &domain.Error{
+		Code: domain.CodeInvalidInput, Message: "Your local branch has no commits yet.",
+		NextStep: "Check out " + p.subject.DeploymentBranch + " from " + p.remote + " first.", Err: err,
+	}
+}
+
+// readTree works out what the repository will contain with the chosen files committed.
+func (p *proposal) readTree(ctx context.Context) error {
+	before, err := p.repo.Run(ctx, "rev-parse", p.head+"^{tree}")
+	if err != nil {
+		return gitFailed(ctx, err)
+	}
+	p.tree = before
+	if len(p.subject.Files) == 0 {
+		return nil
+	}
+	if p.tree, err = p.plannedTree(ctx); err != nil {
+		return err
+	}
+	if p.tree == before {
+		return domain.Errorf(domain.CodeInvalidInput, "The chosen files contain no changes.")
+	}
+	return nil
+}
+
+// findWarnings looks for secrets, credential files and very large files in everything
+// that would be pushed.
+func (p *proposal) findWarnings(ctx context.Context, remoteHead string, changes []domain.LocalChange) ([]string, error) {
 	var found findings
 	if err := found.scan(ctx, p.repo, "diff-tree", "-r", p.head, p.tree); err != nil {
-		return err
+		return nil, err
 	}
 	// Every commit is published, so a secret that a later commit removed still counts.
 	commits := remoteHead + ".." + p.head
 	if err := found.scan(ctx, p.repo, "log", "--format=", commits); err != nil {
-		return err
+		return nil, err
 	}
 	committed, err := p.repo.Run(ctx, "log", "--format=", "--name-only", "-z", "--diff-filter=AMR", commits)
 	if err != nil {
-		return gitFailed(ctx, err)
+		return nil, gitFailed(ctx, err)
 	}
 	for name := range strings.SplitSeq(strings.ReplaceAll(committed, "\n", "\x00"), "\x00") {
 		found.checkName(name)
@@ -225,8 +291,7 @@ func (p *proposal) describe(ctx context.Context, remoteHead string, changes []do
 			found.checkSize(p.repo.Dir, c.Path)
 		}
 	}
-	p.subject.Warnings = found.list
-	return nil
+	return found.list, nil
 }
 
 // plannedTree returns what the repository will contain after committing the files. It
@@ -297,19 +362,19 @@ func (f *findings) scan(ctx context.Context, repo git.Repo, args ...string) erro
 }
 
 func (f *findings) readDiff(diff io.Reader) error {
-	name, scanner := "", secrets.NewScanner(nil)
-	finish := func() {
+	file, scanner := "", secrets.NewScanner(nil)
+	report := func() {
 		for _, kind := range scanner.Found() {
-			f.add("%s seems to contain %s", name, kind)
+			f.add("%s seems to contain %s", file, kind)
 		}
-		scanner = secrets.NewScanner(nil)
 	}
 	lines := bufio.NewReaderSize(diff, 64<<10)
 	added, lineStart := false, true
 	for {
+		// A long line arrives in parts, and only its first part has the + or -.
 		part, more, err := lines.ReadLine()
 		if errors.Is(err, io.EOF) {
-			finish()
+			report()
 			return nil
 		}
 		if err != nil {
@@ -317,10 +382,10 @@ func (f *findings) readDiff(diff io.Reader) error {
 		}
 		if lineStart {
 			if header, ok := bytes.CutPrefix(part, []byte("+++ b/")); ok {
-				finish()
-				name = strings.TrimRight(string(header), "\t")
+				report()
+				file, scanner = strings.TrimRight(string(header), "\t"), secrets.NewScanner(nil)
 			}
-			added = len(part) > 0 && part[0] == '+'
+			added = bytes.HasPrefix(part, []byte("+"))
 		}
 		if added {
 			_, _ = scanner.Write(part)

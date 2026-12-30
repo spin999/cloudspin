@@ -2,8 +2,8 @@ package state
 
 import (
 	"database/sql"
-	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"getspin/internal/domain"
@@ -28,41 +28,39 @@ func (l *Lock) Interrupted(now time.Time) ([]Deployment, error) {
 	}
 	var blocking []Deployment
 	for _, d := range open {
-		cancel := slices.Contains(cancelledWhenInterrupted, d.State)
-		if d.State == domain.StatePlanned {
-			if cancel, err = l.planExpired(d.ID, now); err != nil {
-				return nil, err
-			}
+		harmless, err := l.canCancel(d, now)
+		if err != nil {
+			return nil, err
 		}
-		if cancel {
+		if harmless {
 			if err := l.cancel(d.ID, now); err != nil {
 				return nil, err
 			}
-			continue
-		}
-		if slices.Contains(blockingWhenInterrupted, d.State) || (d.State == domain.StateNeedsAttention && !d.Settled) {
+		} else if blocks(d) {
 			blocking = append(blocking, d)
 		}
 	}
 	return blocking, nil
 }
 
+// canCancel reports whether d stopped before it changed anything. A plan that can still
+// be approved is left alone.
+func (l *Lock) canCancel(d Deployment, now time.Time) (bool, error) {
+	if d.State == domain.StatePlanned {
+		return l.planExpired(d.ID, now)
+	}
+	return slices.Contains(cancelledWhenInterrupted, d.State), nil
+}
+
+func blocks(d Deployment) bool {
+	return slices.Contains(blockingWhenInterrupted, d.State) || d.State == domain.StateNeedsAttention && !d.Settled
+}
+
 func (l *Lock) cancel(id domain.DeploymentID, now time.Time) error {
 	var plans []domain.PlanID
 	err := l.project.transaction(func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT plan_id FROM plans WHERE deployment_id = ?`, id)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var plan domain.PlanID
-			if err := rows.Scan(&plan); err != nil {
-				rows.Close()
-				return err
-			}
-			plans = append(plans, plan)
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		var err error
+		if plans, err = plansOf(tx, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM plans WHERE deployment_id = ?`, id); err != nil {
@@ -82,6 +80,23 @@ func (l *Lock) cancel(id domain.DeploymentID, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+func plansOf(tx *sql.Tx, id domain.DeploymentID) ([]domain.PlanID, error) {
+	rows, err := tx.Query(`SELECT plan_id FROM plans WHERE deployment_id = ?`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var plans []domain.PlanID
+	for rows.Next() {
+		var plan domain.PlanID
+		if err := rows.Scan(&plan); err != nil {
+			return nil, err
+		}
+		plans = append(plans, plan)
+	}
+	return plans, rows.Err()
 }
 
 func (l *Lock) planExpired(id domain.DeploymentID, now time.Time) (bool, error) {
@@ -128,14 +143,11 @@ func (l *Lock) MarkSettled(id domain.DeploymentID) error {
 }
 
 func finishedList() string {
-	list := ""
+	var quoted []string
 	for _, s := range knownStates {
 		if s.Finished() {
-			if list != "" {
-				list += ", "
-			}
-			list += "'" + string(s) + "'"
+			quoted = append(quoted, "'"+string(s)+"'")
 		}
 	}
-	return list
+	return strings.Join(quoted, ", ")
 }

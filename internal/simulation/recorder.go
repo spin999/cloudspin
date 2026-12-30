@@ -39,31 +39,13 @@ func (r *Recorder) CreatePlan(ctx context.Context, in engine.CreatePlanInput) (d
 		return "", err
 	}
 	id, err := r.Engine.CreatePlan(ctx, in)
-	if err != nil {
-		r.release()
-		return "", err
-	}
-	now := time.Now()
-	stopped, err := r.lock.Interrupted(now)
 	if err == nil {
-		err = r.lock.CheckRegion(r.plan.Target.Region)
-	}
-	for _, d := range stopped {
-		if err == nil {
-			err = r.lock.Advance(d.ID, domain.StateFailed, now)
-		}
-	}
-	if err == nil {
-		err = r.lock.CreateDeployment(state.Deployment{
-			ID: id, Operation: domain.OperationDeploy, State: domain.StateCheckingSource, StartedAt: now,
-			Repository: r.plan.Source.Repository, Branch: r.plan.Source.Branch, CommitSHA: r.plan.Source.Commit.SHA, CLIVersion: "simulation",
-		})
+		err = r.recordStart(id)
 	}
 	if err != nil {
 		r.release()
 		return "", err
 	}
-	r.last[id] = domain.StateCheckingSource
 	return id, r.log(id, domain.StateCheckingSource)
 }
 
@@ -127,9 +109,37 @@ func (r *Recorder) release() {
 	}
 }
 
+// recordStart closes what an earlier process left behind and adds the new deployment.
+func (r *Recorder) recordStart(id domain.DeploymentID) error {
+	now := time.Now()
+	stopped, err := r.lock.Interrupted(now)
+	if err != nil {
+		return err
+	}
+	if err := r.lock.CheckRegion(r.plan.Target.Region); err != nil {
+		return err
+	}
+	for _, d := range stopped {
+		if err := r.lock.Advance(d.ID, domain.StateFailed, now); err != nil {
+			return err
+		}
+	}
+
+	source := r.plan.Source
+	err = r.lock.CreateDeployment(state.Deployment{
+		ID: id, Operation: domain.OperationDeploy, State: domain.StateCheckingSource, StartedAt: now,
+		Repository: source.Repository, Branch: source.Branch, CommitSHA: source.Commit.SHA, CLIVersion: "simulation",
+	})
+	if err != nil {
+		return err
+	}
+	r.last[id] = domain.StateCheckingSource
+	return nil
+}
+
 // record saves a deployment's new stage. It gives the lock back when nothing is running.
 func (r *Recorder) record(ctx context.Context, root string, status domain.DeploymentStatus) error {
-	id, now := status.DeploymentID, time.Now()
+	id := status.DeploymentID
 	last, known := r.last[id]
 	if !known || last == status.State {
 		return nil
@@ -145,37 +155,8 @@ func (r *Recorder) record(ctx context.Context, root string, status domain.Deploy
 	if err := r.lock.UpdateDeployment(d); err != nil {
 		return err
 	}
-	switch status.State {
-	case domain.StatePlanned:
-		plan, err := r.Engine.Plan(ctx, root, status.PlanID)
-		if err != nil {
-			return err
-		}
-		// Every plan of one simulation has the same ID.
-		if err := r.lock.DeletePlan(plan.PlanID); err != nil {
-			return err
-		}
-		if err := r.lock.SavePlan(state.SavedPlan{Plan: plan, DeploymentID: id, Hash: plan.Hash(), ExpiresAt: now.Add(recordedPlanLife)}); err != nil {
-			return err
-		}
-		err = r.lock.Advance(id, status.State, now)
-		if err != nil {
-			return err
-		}
-	case domain.StateSucceeded:
-		if err := r.lock.SaveRelease(state.Release{
-			Release:    domain.Release{ReleaseID: d.ReleaseID, DeploymentID: id, Branch: d.Branch, CommitSHA: d.CommitSHA, PublishedAt: now},
-			VerifiedAt: now,
-		}); err != nil {
-			return err
-		}
-		if err := r.lock.Succeed(id, d.ReleaseID, now); err != nil {
-			return err
-		}
-	default:
-		if err := r.lock.Advance(id, status.State, now); err != nil {
-			return err
-		}
+	if err := r.advance(ctx, root, d, status.State); err != nil {
+		return err
 	}
 	r.last[id] = status.State
 	err = r.log(id, status.State)
@@ -183,6 +164,36 @@ func (r *Recorder) record(ctx context.Context, root string, status domain.Deploy
 		r.release()
 	}
 	return err
+}
+
+// advance moves d to its next stage. A finished plan and a successful release are saved too.
+func (r *Recorder) advance(ctx context.Context, root string, d state.Deployment, next domain.State) error {
+	now := time.Now()
+	switch next {
+	case domain.StatePlanned:
+		if err := r.savePlan(ctx, root, d, now); err != nil {
+			return err
+		}
+	case domain.StateSucceeded:
+		release := domain.Release{ReleaseID: d.ReleaseID, DeploymentID: d.ID, Branch: d.Branch, CommitSHA: d.CommitSHA, PublishedAt: now}
+		if err := r.lock.SaveRelease(state.Release{Release: release, VerifiedAt: now}); err != nil {
+			return err
+		}
+		return r.lock.Succeed(d.ID, d.ReleaseID, now)
+	}
+	return r.lock.Advance(d.ID, next, now)
+}
+
+func (r *Recorder) savePlan(ctx context.Context, root string, d state.Deployment, now time.Time) error {
+	plan, err := r.Engine.Plan(ctx, root, d.PlanID)
+	if err != nil {
+		return err
+	}
+	// Every plan of one simulation has the same ID.
+	if err := r.lock.DeletePlan(plan.PlanID); err != nil {
+		return err
+	}
+	return r.lock.SavePlan(state.SavedPlan{Plan: plan, DeploymentID: d.ID, Hash: plan.Hash(), ExpiresAt: now.Add(recordedPlanLife)})
 }
 
 func (r *Recorder) log(id domain.DeploymentID, stage domain.State) error {
