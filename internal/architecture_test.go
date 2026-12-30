@@ -30,7 +30,9 @@ var allowed = map[string][]string{
 	"secrets":        {},
 	"git":            {"command"},
 	"source":         {"command", "config", "domain", "engine", "git", "workspace"},
+	"answer":         {"domain", "terminal"},
 	"approval":       {"domain", "engine"},
+	"presence":       {"command"},
 	"pullrequest":    {"command", "domain", "engine", "git", "secrets", "source"},
 	"artifact":       {"domain", "secrets"},
 	"build":          {"artifact", "domain", "sandbox"},
@@ -44,9 +46,9 @@ var allowed = map[string][]string{
 	"planner":        {"domain", "engine"},
 	"orchestrator":   {"approval", "artifact", "build", "config", "domain", "engine", "planner", "publish", "sandbox", "source", "state", "verify", "workspace"},
 	"present":        {"domain", "terminal"},
-	"dashboard":      {"domain", "state", "terminal"},
-	"mcpserver":      {"domain", "engine", "present", "terminal"},
-	"cli":            {"command", "config", "doctor", "domain", "engine", "mcpserver", "present", "secrets", "setup", "terminal", "workspace"},
+	"dashboard":      {"answer", "domain", "present", "state", "terminal"},
+	"mcpserver":      {"answer", "domain", "engine", "present", "terminal"},
+	"cli":            {"answer", "command", "config", "doctor", "domain", "engine", "mcpserver", "present", "secrets", "setup", "terminal", "workspace"},
 	"bootstrap":      {"analyzer", "approval", "awscloud", "build", "command", "config", "domain", "engine", "infrastructure", "orchestrator", "pullrequest", "sandbox", "simulation", "source", "state", "verify", "workspace"},
 }
 

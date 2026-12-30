@@ -44,6 +44,10 @@ func Preview(dir string) http.Handler {
 	mux.HandleFunc("GET /view/{scenario}/{file...}", p.file)
 	mux.HandleFunc("GET /api/overview", p.overview)
 	mux.HandleFunc("GET /api/deployment", p.deployment)
+	mux.HandleFunc("POST /api/answer", func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(1500 * time.Millisecond) // About as long as Touch ID takes.
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "This is only a preview, so there is nothing to deploy."})
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		mux.ServeHTTP(w, r)

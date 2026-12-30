@@ -160,6 +160,7 @@ An agent must not be able to approve its own plan through getSpin tools. Opening
 
 1. **In the client:** where the MCP client supports elicitation, the runtime requests confirmation and the client shows it to the developer. Clients may cut long text, so the question starts with the action, the target and every risk, and says where the full text is.
 2. **In the terminal:** otherwise the write tool returns `APPROVAL_REQUIRED` with a request ID, and the developer runs `getspin approve <request-id>`. The agent then calls the same tool again.
+3. **On the dashboard:** for a plan, the developer can also approve there, and confirms it with the operating system (4.6).
 
 No MCP tool accepts an "approved" flag from the agent. Each plan approval must be:
 
@@ -177,21 +178,19 @@ One page on `http://localhost:7746` shows every project on this computer: the st
 
 - `deploy`, `plan`, `rollback`, `destroy` and the MCP tool `create_deployment_plan` start it when it is not running, and give its link. Scripts do not start it. `--no-dashboard` or `GETSPIN_DASHBOARD=off` turns this off.
 - It runs in its own process, so it outlives the command that started it. It ends with `getspin dashboard stop`, or after an hour in which nobody looks at it.
-- It only reads the saved records. It cannot approve, start or change anything, and never takes the deployment lock. Actions may be added later, but approval stays in the terminal and the MCP client.
+- It reads the saved records, and never starts a deployment or takes the deployment lock. The developer can answer for a plan on it (4.6). Nothing else can be changed there.
 - It listens on this computer only. Its link contains a key, because other users of the computer can reach the port but must not see the logs.
 - It loads nothing from the internet.
 
-### 4.6 Answering from the dashboard (proposed)
+### 4.6 Answering from the dashboard
 
-**Status: parked until Person B (Asmit) confirms. Nothing here is built, and the read-only rule in 4.5 applies until then.**
+**Status: agreed with Person B. Approving and cancelling a plan is built. The rest follows.**
 
-Today the developer sees on the dashboard that a deployment waits, but must go back to the terminal or Claude to answer. This proposal lets them answer on the page.
-
-**What can be answered**
+The developer can answer where they see the plan, instead of going back to the terminal or Claude.
 
 | Question | On the dashboard |
 |---|---|
-| Approve or cancel a plan | First version |
+| Approve or cancel a plan | Built |
 | The branch moved: rebuild, publish the approved build or cancel (7.4) | Next |
 | Merge the pull request (7.2) | Next |
 | Which local files to include (7.2) | Later: the page must show the changes first |
@@ -200,41 +199,28 @@ Today the developer sees on the dashboard that a deployment waits, but must go b
 
 **How it works**
 
-1. The page shows the full plan: account, region, commit, every resource change, warnings and cost. Then it offers "Approve" and "Cancel".
-2. The answer goes to the getSpin process that is waiting. That process still makes every check in 4.4. The dashboard itself never deploys, and never takes the deployment lock.
+1. The page shows the full plan, with the same content as the terminal and warnings first. Then it offers "Approve and deploy" and "Cancel deployment".
+2. The answer goes to the getSpin process that is waiting, over a socket in a private folder. That process still makes every check in 4.4. The dashboard itself never deploys, and never takes the deployment lock.
 3. The developer can answer in any place that asks. The first answer counts, and later ones are refused with a clear message.
 4. When no process waits any more, the page offers no answer and says which command to run.
-5. The record names the new approval method, `dashboard`.
+5. The record names the approval method `dashboard`. It is valid for deployments only. An older getSpin refuses such a record.
 
 **Keeping agents out**
 
-An agent that controls the browser could press "Approve", so a click alone is not enough. Cancelling needs no proof. Approving also needs one of these:
+An agent that controls the browser could press "Approve", so a click alone is not enough. The waiting process asks the operating system to confirm that a person approves. On a Mac, that is Touch ID, Apple Watch or the password. Cancelling needs no proof.
 
-- **Confirmation by the operating system,** such as Touch ID. Preferred. The waiting process asks for it, not the page.
-- **A short code shown in the terminal,** where the first is not available. It is valid once, for one plan. It must never appear in an MCP answer, a log or the saved records, because an agent could read it there.
+Other computers cannot confirm yet. There, the page can only cancel, and approval stays in the terminal and the MCP client. The known limit in 4.4 stays: an agent with unrestricted shell access runs as the developer.
 
-A deployment started from Claude has no terminal to show a code in. Without confirmation by the operating system, it is still approved in Claude. The known limit in 4.4 stays: an agent with unrestricted shell access runs as the developer.
+**With Claude**
 
-**What Person B needs to confirm**
+Claude Code keeps its own question open after an answer on the dashboard, and getSpin cannot close it. So the deployment starts at once. Whatever the developer then answers in Claude, the tool returns the deployment that already runs, or says that it was cancelled.
 
-1. `dashboard` becomes an approval method in the shared contract (S4), and the state records accept it. An older getSpin must refuse such a record clearly.
-2. The approval checks of B5 accept it for the same plans as the terminal.
-3. How the answer reaches the waiting process. getSpin saves the requests and approvals of deployments in the project records, so there are two ways:
-   - The waiting process checks the records for an approval while it asks. Simple, but the proof must then be checked before the approval is saved.
-   - A private local socket in the project's state folder passes the answer on, and only the waiting process saves it. More work, but one process stays in charge of the proof.
-4. Whether the first version is part of the MVP or follows it.
-
-**To find out before building**
-
-- Whether Claude closes its own question when the developer answers on the dashboard, or leaves it open.
-- Which confirmation to use on Windows and Linux.
-
-**Done when**
+**Rules, each with a test**
 
 - A plan approved on the dashboard deploys, and a changed, expired or used one is refused.
 - Two answers at the same time lead to exactly one result.
-- A request with the dashboard key but without the proof is refused.
-- A cancelled operating-system confirmation approves nothing.
+- A request with the dashboard key but without the confirmation is refused.
+- A cancelled confirmation approves nothing.
 
 ## 5. Architecture
 
@@ -948,7 +934,7 @@ Possible later capabilities include remote shared state, shared projects, SSO, r
 | Build before provisioning | A broken build creates no resources | The developer waits for the build before seeing the plan |
 | No pushes trigger a deployment | Follows from removing external CI/CD | Each deployment must be started by the developer |
 | Releases switch through a pointer | Atomic publishing and fast rollback | Adds a CloudFront Function and KeyValueStore |
-| Answering from the dashboard (4.6). Parked, waiting for Person B | The developer can approve where they see the plan | A new approval method, and proof that a person approved |
+| Answering from the dashboard (4.6) | The developer can approve where they see the plan | A new approval method, and proof that a person approved |
 | AWS static hosting only in the MVP | One complete, reliable workflow first | GCP and Azure users wait |
 
 ### Open questions
@@ -956,7 +942,7 @@ Possible later capabilities include remote shared state, shared projects, SSO, r
 - Which open-source license and contribution model to adopt.
 - Which container runtimes to support officially besides Docker.
 - How to source pricing data for estimates.
-- Whether to add an operating-system confirmation, such as Touch ID, for approvals. The proposal in 4.6 depends on it.
+- Which operating-system confirmation to use for approvals on Windows and Linux (4.6).
 
 ---
 

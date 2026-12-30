@@ -75,7 +75,7 @@
       </div>
       <figure class="chart" id="chart" aria-hidden="true"></figure>
       <ol class="belt" id="belt" aria-label="Stages"></ol>
-      <div class="notice" id="notice" role="status" hidden><p id="notice-title"></p><p id="notice-text"></p></div>
+      <div class="notice" id="notice" role="status" hidden><div><p id="notice-title"></p><p id="notice-text"></p></div><button type="button" class="act" id="open-review" hidden>Review the plan</button></div>
     </section>
 
     <section class="card log" id="log-card" tabindex="-1" aria-labelledby="log-title">
@@ -98,5 +98,15 @@
     </section>
   </div>
 </main>
+
+<dialog class="review" id="review" aria-labelledby="review-title">
+  <header><h2 id="review-title"></h2><button type="button" class="close" id="review-close" aria-label="Close"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg></button></header>
+  <div class="plan" id="review-plan" tabindex="0" role="group" aria-labelledby="review-title"></div>
+  <footer>
+    <p id="review-note" role="status"></p>
+    <button type="button" class="pill" id="review-cancel">Cancel deployment</button>
+    <button type="button" class="act" id="review-approve">Approve and deploy</button>
+  </footer>
+</dialog>
 </body>
 </html>

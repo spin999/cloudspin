@@ -77,3 +77,34 @@ func TestPromptStopsWhenInterrupted(t *testing.T) {
 		t.Errorf("got %v, %v", got, err)
 	}
 }
+
+func TestCancelledQuestionLeavesTheNextAnswerAlone(t *testing.T) {
+	p, end := typed(t, "")
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 2 {
+		if _, err := p.Confirm(cancelled, "first?"); !errors.Is(err, ErrStopped) {
+			t.Fatal(err)
+		}
+	}
+	answered := make(chan string, 1)
+	go func() {
+		text, _ := p.Text(t.Context(), "second?", "")
+		answered <- text
+	}()
+	time.Sleep(20 * time.Millisecond)
+	_, _ = end.WriteString("mine\n")
+	if got := <-answered; got != "mine" {
+		t.Errorf("got %q", got)
+	}
+
+	// What was typed for the cancelled question does not answer the next one.
+	_, _ = p.Confirm(cancelled, "third?")
+	_, _ = end.WriteString("yes\n")
+	time.Sleep(50 * time.Millisecond)
+	short, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer stop()
+	if agreed, err := p.Confirm(short, "fourth?"); agreed || !errors.Is(err, ErrStopped) {
+		t.Errorf("got %v, %v", agreed, err)
+	}
+}

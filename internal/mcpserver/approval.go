@@ -21,18 +21,24 @@ const (
 // withApproval runs a tool. When it needs approval, the result asks the client to show
 // the request to the developer. The client then repeats the call with the answer, which
 // is not among the arguments that the agent writes.
-func withApproval[Out any](ctx context.Context, s *server, req *mcp.CallToolRequest, run func() (Out, error)) (*mcp.CallToolResult, Out, error) {
+func withApproval[Out any](ctx context.Context, s *server, req *mcp.CallToolRequest, run func(context.Context) (Out, error)) (*mcp.CallToolResult, Out, error) {
 	var none Out
 	for id, response := range req.Params.InputResponses {
 		answer, ok := response.(*mcp.ElicitResult)
 		if !ok {
 			continue
 		}
+		if out, err, answered := answeredElsewhere[Out](ctx, s, domain.RequestID(id)); answered {
+			if err != nil {
+				return nil, none, visible(err)
+			}
+			return nil, out, nil
+		}
 		if err := s.record(ctx, domain.RequestID(id), answer); err != nil {
 			return nil, none, visible(err)
 		}
 	}
-	out, err := run()
+	out, err := run(ctx)
 	request, pending := domain.PendingApproval(err)
 	if !pending {
 		if err != nil {
@@ -47,6 +53,7 @@ func withApproval[Out any](ctx context.Context, s *server, req *mcp.CallToolRequ
 	if err != nil {
 		return nil, none, visible(err)
 	}
+	askElsewhere(ctx, s, request, run)
 	return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{string(request.RequestID): ask}}, none, nil
 }
 
@@ -102,10 +109,7 @@ func (s *server) record(ctx context.Context, id domain.RequestID, answer *mcp.El
 		agreed = agreed && answer.Content[fieldApprove] == any(true)
 	}
 	if !agreed {
-		return &domain.Error{
-			Code: domain.CodeApprovalDeclined, Message: "The developer did not approve this. Nothing was done.",
-			NextStep: "Ask the developer what they want instead. Do not try again unless they ask for it.",
-		}
+		return declined()
 	}
 	_, err = s.Approvals.Approve(ctx, s.Root, id, domain.ApprovedInClient)
 	return err

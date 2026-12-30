@@ -14,12 +14,14 @@ import (
 
 	"golang.org/x/term"
 
+	"getspin/internal/answer"
 	"getspin/internal/bootstrap"
 	"getspin/internal/cli"
 	"getspin/internal/command"
 	"getspin/internal/dashboard"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
+	"getspin/internal/presence"
 	"getspin/internal/state"
 	"getspin/internal/terminal"
 )
@@ -53,7 +55,10 @@ func run() domain.ExitCode {
 		fmt.Fprintln(os.Stderr, "Error: the getspin program cannot be found.")
 		return domain.ExitInternal
 	}
-	board := dashboard.Control{Dir: records, Version: version, Executable: executable, Sources: func() ([]dashboard.Source, error) {
+	answers := &answer.Desk{Dir: filepath.Join(records, "answers"), Presence: func(ctx context.Context) answer.Confirm {
+		return presence.Find(ctx, runtime.GOOS, command.Exec{})
+	}}
+	board := dashboard.Control{Dir: records, Answers: *answers, Version: version, Executable: executable, Sources: func() ([]dashboard.Source, error) {
 		deployed, err := state.NewStore(records)
 		if err != nil {
 			return nil, err
@@ -67,6 +72,7 @@ func run() domain.ExitCode {
 			return bootstrap.New(bootstrap.Options{Scenario: scenario, Records: records, Simulations: simulations, Version: version})
 		},
 		Dashboard: board,
+		Answers:   answers,
 		WriteLink: board.WriteLink,
 		Prompt:    terminal.NewPrompt(os.Stdin, os.Stderr),
 		Runner:    command.Exec{},

@@ -1,9 +1,13 @@
 package dashboard
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -120,5 +124,21 @@ func TestPreviewServesTheRealPage(t *testing.T) {
 	}
 	if status, _ := get("/view/deployed/%2e%2e/server.go", "/"); status == http.StatusOK {
 		t.Error("a file outside the page was served")
+	}
+}
+
+func TestPreviewIsNotPartOfTheProgram(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "getspin")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", file, "getspin/cmd/getspin").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	program, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{checking.logs[0], deciding.logs[0], earlier()[0].subject, "/preview/scenarios"} {
+		if bytes.Contains(program, []byte(text)) {
+			t.Errorf("the program contains %q", text)
+		}
 	}
 }

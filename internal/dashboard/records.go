@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"slices"
@@ -8,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"getspin/internal/answer"
 	"getspin/internal/domain"
+	"getspin/internal/present"
 	"getspin/internal/state"
 	"getspin/internal/terminal"
 )
@@ -63,6 +66,16 @@ type deployment struct {
 	Unsettled bool `json:"unsettled"`
 	// PlanExpiresAt is set while the plan waits for approval.
 	PlanExpiresAt time.Time `json:"planExpiresAt,omitzero"`
+	// Choices says what the developer can answer here for a plan.
+	Choices answer.Choices `json:"choices,omitzero"`
+}
+
+// givenAnswer names the plan that the page showed, so that it cannot approve another one.
+type givenAnswer struct {
+	Project    string              `json:"project"`
+	Deployment domain.DeploymentID `json:"deployment"`
+	PlanHash   string              `json:"planHash"`
+	Decision   answer.Decision     `json:"decision"`
 }
 
 type details struct {
@@ -87,6 +100,10 @@ type plan struct {
 	FileCount int                     `json:"fileCount"`
 	TotalSize string                  `json:"totalSize"`
 	ExpiresAt time.Time               `json:"expiresAt"`
+	ID        domain.PlanID           `json:"id"`
+	Hash      string                  `json:"hash"`
+	// Full is all that the developer must see before they approve.
+	Full present.PlanView `json:"full"`
 }
 
 type logLine struct {
@@ -100,6 +117,7 @@ type logLine struct {
 // and keeps projects open between requests.
 type records struct {
 	sources []Source
+	answers answer.Desk
 
 	mu   sync.Mutex
 	open map[string]opened
@@ -224,18 +242,21 @@ func (r *records) fill(p *project, a at) error {
 		works := held && i == working && (holder.DeploymentID == "" || holder.DeploymentID == d.ID)
 		interrupted := !d.State.Finished() && !waits && !works
 		var expires time.Time
+		var choices answer.Choices
 		if waits && d.PlanID != "" {
 			waiting, err := from.Plan(d.PlanID)
 			if err != nil && !domain.HasCode(err, domain.CodeNotFound) {
 				return err
 			}
-			expires = waiting.ExpiresAt
+			if expires = waiting.ExpiresAt; time.Now().Before(expires) {
+				choices = r.answers.Look(waiting.Hash, a.source.Simulated)
+			}
 		}
 		p.Deployments = append(p.Deployments, deployment{
 			ID: d.ID, Operation: d.Operation, State: d.State, Finished: d.State.Finished(), Branch: d.Branch, Repository: d.Repository,
 			CommitSHA: d.CommitSHA, ReleaseID: d.ReleaseID, ApprovalMethod: string(d.ApprovalMethod), PullRequestURL: d.PullRequestURL,
 			Failure: d.Failure, StartedAt: d.StartedAt, UpdatedAt: d.UpdatedAt,
-			Interrupted: interrupted, Unsettled: unsettled(d, interrupted), PlanExpiresAt: expires,
+			Interrupted: interrupted, Unsettled: unsettled(d, interrupted), PlanExpiresAt: expires, Choices: choices,
 		})
 	}
 	releases, err := from.Releases()
@@ -252,6 +273,48 @@ func unsettled(d state.Deployment, interrupted bool) bool {
 		return !d.Settled
 	}
 	return interrupted && slices.Contains([]domain.State{domain.StateProvisioning, domain.StatePublishing, domain.StateVerifying}, d.State)
+}
+
+// answer passes the developer's answer on, if the plan is still the one they saw.
+func (r *records) answer(ctx context.Context, in givenAnswer) error {
+	if in.Decision != answer.Approve && in.Decision != answer.Cancel {
+		return domain.Errorf(domain.CodeInvalidInput, "The answer must be approve or cancel.")
+	}
+	simulated, err := r.waitsFor(in)
+	if err != nil {
+		return err
+	}
+	// It can take minutes until the person confirms, and the page must stay up to date.
+	return r.answers.Send(ctx, in.PlanHash, simulated, in.Decision)
+}
+
+func (r *records) waitsFor(in givenAnswer) (simulated bool, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	found, err := r.find()
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(found, func(a at) bool { return a.id() == in.Project })
+	if i < 0 {
+		return false, domain.Errorf(domain.CodeNotFound, "The records of this project are gone.")
+	}
+	from, err := r.project(found[i])
+	if err != nil {
+		return false, err
+	}
+	d, err := from.Deployment(in.Deployment)
+	if err != nil {
+		return false, err
+	}
+	saved, err := from.Plan(d.PlanID)
+	if err != nil {
+		return false, err
+	}
+	if d.State != domain.StatePlanned || saved.DeploymentID != d.ID || saved.Hash != in.PlanHash || saved.Plan.Hash() != in.PlanHash {
+		return false, domain.Errorf(domain.CodeApprovalMismatch, "The plan changed since this page showed it. Check it again.")
+	}
+	return found[i].source.Simulated, nil
 }
 
 // details returns one deployment, with the log lines after the given one.
@@ -288,6 +351,7 @@ func (r *records) details(projectID string, id domain.DeploymentID, after int64)
 			d.Plan = &plan{
 				Subject: terminal.Clean(p.Plan.Source.Commit.Subject), Resources: p.Plan.Resources, Warnings: p.Plan.Warnings,
 				FileCount: p.Plan.Artifact.FileCount, TotalSize: terminal.FormatBytes(p.Plan.Artifact.TotalSize), ExpiresAt: p.ExpiresAt,
+				ID: p.Plan.PlanID, Hash: p.Hash, Full: present.View(p.Plan),
 			}
 		case err != nil && !domain.HasCode(err, domain.CodeNotFound):
 			return d, err

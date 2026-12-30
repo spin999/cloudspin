@@ -24,7 +24,9 @@ cmd/getspin          starts the program
 | `simulation` | In-memory engine that uses the real rules, plus samples | Both |
 | `bootstrap` | The only place that knows what is real or simulated | Both |
 | `cli`, `terminal`, `doctor` | The `getspin` command | A |
-| `dashboard` | The local page. Reads `state` in a process of its own | A |
+| `dashboard` | The local page. Reads `state` in a process of its own, and passes answers on | A |
+| `answer` | A private socket on which a waiting process takes the answer of the dashboard | A |
+| `presence` | Asks the operating system to confirm that a person approves | A |
 | `mcpserver` | Tools for an AI agent, and approval through its client | A |
 | `present` | Plans and approval requests in words, for the terminal and the MCP client | A |
 | `setup` | Proposes how to get a container runtime | A |
@@ -34,7 +36,7 @@ cmd/getspin          starts the program
 | `source` | Finds the commit to deploy, and local work that is not on the branch | A |
 | `pullrequest` | Commits, pushes, opens and merges what the developer approved, through `git` and `gh` | A |
 | `git` | Runs Git commands in the developer's repository | A |
-| `approval` | Approvals of pull requests, kept in memory while getSpin runs. `orchestrator` saves all others | Both |
+| `approval` | Approvals kept in memory, for simulations and for projects without a configuration yet. `orchestrator` saves all others | Both |
 | `secrets` | Recognizes secrets in text | A |
 | `analyzer`, `config`, `workspace` | Reading a project and `getspin.yaml` | A |
 | `command` | Running other programs without a shell | A |

@@ -1,4 +1,4 @@
-// The page only reads. Text from deployments is untrusted, so it is always added as text
+// The page reads, and passes on the answer to a plan. Text from deployments is untrusted, so it is always added as text
 // and never as HTML.
 
 import { StageChart } from "./chart.js";
@@ -107,8 +107,13 @@ function moment(time) {
 
 const inSentence = (text) => text.replace(/^Today/, "today");
 
-async function ask(path) {
-  const answer = await fetch(path, { headers: { Authorization: `Bearer ${view.key}` }, signal: AbortSignal.timeout(8000) });
+// ask reads from the dashboard, or sends it something. An answer to a plan returns only
+// after the developer confirmed it, which has a limit of its own.
+async function ask(path, send) {
+  const options = { headers: { Authorization: `Bearer ${view.key}` } };
+  if (send) Object.assign(options, { method: "POST", body: JSON.stringify(send) });
+  else options.signal = AbortSignal.timeout(8000);
+  const answer = await fetch(path, options);
   const body = await answer.json();
   if (!answer.ok) throw Object.assign(new Error(body.message), { status: answer.status });
   return body;
@@ -234,23 +239,90 @@ function drawNotice(d) {
   } else if (planExpired(d)) {
     [title, text, bad] = ["This plan was not approved in time.", "Run getspin deploy again to make a new one.", false];
   } else if (d.state === "PLANNED") {
-    [title, text, bad] = ["The plan is ready.", "Review and approve it where you started the deployment: in the terminal or in Claude. This page cannot approve anything.", false];
+    [title, text, bad] = ["The plan is ready.", "", false];
+    text = d.choices?.approve ? "Review it here, or answer where you started the deployment."
+      : d.choices?.waiting ? "Approve it where you started the deployment: in the terminal or in Claude. This computer cannot confirm here that it is you."
+      : `getSpin does not wait for the answer any more. To approve it, run getspin deploy --plan ${view.plan?.id || "<plan>"} in the project.`;
   } else if (d.state === "AWAITING_DECISION") {
     [title, text, bad] = ["The branch has newer commits than this build.", "Decide in the terminal or in Claude whether to publish this build or start again.", false];
   } else if (d.state === "AWAITING_MERGE" && d.pullRequestUrl) {
     [title, text, bad] = ["Merge the pull request to continue.", d.pullRequestUrl, false];
   }
   $("notice").hidden = !title;
+  $("open-review").hidden = !canReview(d);
   $("notice").className = bad ? "notice bad" : "notice";
   if ($("notice-title").textContent !== title) $("notice-title").textContent = title;
   if ($("notice-text").textContent !== text) $("notice-text").textContent = text;
 }
 
+const canReview = (d) => d.state === "PLANNED" && !planExpired(d) && Boolean(d.choices?.waiting && view.plan);
+
+// review is the plan in the open window. It stays as it was when it was opened, so that
+// the developer approves what they read.
+let review = null;
+
+function openReview() {
+  const [project, d] = current();
+  if (!canReview(d)) return;
+  review = { project: project.id, deployment: d.id, planHash: view.plan.hash, busy: false };
+  $("review-title").textContent = `Deploy ${project.name}?`;
+  const { rows, lists } = view.plan.full;
+  const facts = el("dl");
+  facts.append(...rows.flatMap((r) => [el("dt", "", r.label), el("dd", "", r.value)]));
+  // Warnings come first, where nobody can miss them.
+  const ordered = [...lists.filter((l) => l.warning), ...lists.filter((l) => !l.warning)];
+  $("review-plan").replaceChildren(facts, ...ordered.map((list) => {
+    const part = el("section", list.warning ? "warning" : "");
+    const title = list.title || "Please note";
+    const items = el("ul");
+    items.append(...(list.items.length ? list.items : ["None"]).map((item) => el("li", "", item)));
+    part.append(el("h3", "", title[0].toUpperCase() + title.slice(1)), items);
+    return part;
+  }));
+  $("review-note").textContent = project.simulated ? "Simulation. Nothing will be deployed." : "";
+  $("review").showModal();
+  $("review-plan").scrollTop = 0;
+  drawReview();
+}
+
+// drawReview keeps the buttons true to what can still be answered.
+function drawReview() {
+  if (!review || !$("review").open) return;
+  const d = view.data.projects.find((p) => p.id === review.project)?.deployments.find((item) => item.id === review.deployment);
+  const open = d && d.state === "PLANNED" && !planExpired(d) && d.choices?.waiting;
+  if (!open && !review.busy) return $("review").close();
+  $("review-approve").hidden = !d?.choices?.approve && !review.busy;
+  $("review-approve").disabled = review.busy;
+}
+
+async function give(decision) {
+  const given = review;
+  const { busy, ...plan } = given;
+  if (busy && decision === "approve") return;
+  given.busy = decision === "approve";
+  $("review-note").textContent = given.busy ? "Confirm on this Mac that it is you." : "";
+  drawReview();
+  try {
+    await ask("/api/answer", { ...plan, decision });
+    if (review === given) $("review").close();
+  } catch (error) {
+    if (review === given) $("review-note").textContent = error.status ? error.message : "The dashboard did not answer. Look where you started the deployment.";
+  }
+  given.busy = false;
+  drawReview();
+  loop();
+}
+$("open-review").addEventListener("click", openReview);
+$("review-close").addEventListener("click", () => $("review").close());
+$("review").addEventListener("close", () => { review = null; });
+$("review-approve").addEventListener("click", () => give("approve"));
+$("review-cancel").addEventListener("click", () => give("cancel"));
+
 function drawSide(project, d) {
   const rows = [
     ["Commit", short(d.commitSha) + (view.plan?.subject ? ` ${view.plan.subject}` : "")], ["Branch", d.branch], ["Repository", d.repository],
     ["AWS account", project.accountId], ["Region", project.region], ["Build", view.plan && `${view.plan.fileCount} files, ${view.plan.totalSize}`],
-    ["Approved", { terminal: "In the terminal", client_elicitation: "In Claude", cli_flag: "With a flag" }[d.approvalMethod] || d.approvalMethod],
+    ["Approved", { terminal: "In the terminal", client_elicitation: "In Claude", dashboard: "On the dashboard", cli_flag: "With a flag" }[d.approvalMethod] || d.approvalMethod],
     ["Release", d.releaseId], ["Deployment", d.id],
   ];
   put($("details"), rows.filter(([, value]) => value).flatMap(([name, value]) => [el("dt", "", name), el("dd", "", value)]));
@@ -450,6 +522,7 @@ function draw() {
   $("facts").textContent = `${sourceOf(d) ? `Commit ${sourceOf(d)}, started` : "Started"} ${inSentence(moment(d.startedAt))}`;
   $("latest").hidden = d.id === project.deployments[0].id;
   drawNotice(d);
+  drawReview();
   drawSide(project, d);
   drawRecent(project, d);
   drawHistory(project, d);

@@ -18,7 +18,7 @@ This plugin needs a `getspin` with plugin API 1. If the versions do not fit, the
 
 ## What needs your approval
 
-Opening a pull request, merging it, deploying, publishing after the branch moved, rolling back and deleting resources. Claude Code shows a dialog with the full details, and no tool lets Claude give the answer.
+Opening a pull request, merging it, deploying, publishing after the branch moved, rolling back and deleting resources. Claude Code shows a dialog with the full details, and no tool lets Claude give the answer. On a Mac, you can also approve a plan on the dashboard, with Touch ID or your password. The dialog in Claude stays open then: close it with any answer, because the first one counts.
 
 ## Watch it
 

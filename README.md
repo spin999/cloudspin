@@ -17,7 +17,9 @@ getspin dashboard          # start it, or show the link again
 getspin dashboard stop
 ```
 
-It uses port 7746, or the next free one. It runs in the background and stops by itself after an hour without visitors. To never start it automatically, set `GETSPIN_DASHBOARD=off`.
+It uses port 7746, or the next free one. It runs in the background and stops by itself after an hour without visitors. When a plan waits for approval, you can review it there. On a Mac, you can also approve it, with Touch ID or your password.
+
+To never start it automatically, set `GETSPIN_DASHBOARD=off`.
 
 ## Develop
 

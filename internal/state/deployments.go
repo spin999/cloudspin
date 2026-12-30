@@ -65,7 +65,7 @@ var knownStates = []domain.State{
 
 var knownOperations = []domain.Operation{domain.OperationDeploy, domain.OperationRollback, domain.OperationDestroy}
 
-var knownMethods = []domain.ApprovalMethod{"", domain.ApprovedInTerminal, domain.ApprovedInClient, domain.ApprovedByFlag}
+var knownMethods = []domain.ApprovalMethod{"", domain.ApprovedInTerminal, domain.ApprovedInClient, domain.ApprovedOnDashboard, domain.ApprovedByFlag}
 
 func (l *Lock) held() error {
 	if l.file == nil {

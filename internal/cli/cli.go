@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"getspin/internal/answer"
 	"getspin/internal/command"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
@@ -44,6 +45,8 @@ type Environment struct {
 	Dashboard Dashboard
 	// WriteLink saves a page that leads to a private address, and returns its path.
 	WriteLink func(address string) (string, error)
+	// Answers lets the dashboard answer for a plan. It may be nil.
+	Answers *answer.Desk
 
 	// Stdin is read by the MCP server. Questions use Prompt.
 	Stdin io.ReadCloser

@@ -53,6 +53,7 @@
 | 20 | The live release points to an incomplete release | The manifest is written last, and publish and rollback refuse a release without one | B4, B7 |
 | 21 | An administrator's login merges past branch protection | Merge only what GitHub reports as ready, checked right before merging. A rule that changes in the moment between is not noticed | `pullrequest` |
 | 22 | Another user or a website reads logs through the dashboard port | Loopback only, a random key in an owner-only file, other host names refused, and the key is sent only to a server that proves it knows it | `dashboard` |
+| 23 | An agent that controls the browser approves on the dashboard | The waiting process, not the page, asks the operating system to confirm a person. The answer names the hash of the plan that was shown, and the page cannot be put in a frame | `answer`, `presence`, `dashboard` |
 
 ## Accepted risks
 
@@ -65,6 +66,6 @@
 - Submodules and Git LFS files are fetched on the host with the developer's Git login, over https or ssh only.
 - A build may look up names through the local resolver while the network is on, which could carry data out.
 - Containers share a kernel with their host or VM. They reduce the risk from hostile code but do not remove it.
-- The dashboard link contains its key. Whoever gets the link and can use this computer can read deployments, but change nothing. With the MCP server, the link is also in the conversation.
+- The dashboard link contains its key. Whoever gets the link and can use this computer can read deployments and cancel a plan that waits for approval, but approve nothing. With the MCP server, the link is also in the conversation.
 - The local audit record can be edited by the developer.
 - Another machine with its own copy of the state is detected only when the live release differs.

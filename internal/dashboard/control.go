@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"getspin/internal/answer"
 	"getspin/internal/domain"
 )
 
@@ -47,6 +48,8 @@ type Control struct {
 	Dir string
 	// Sources is called when the dashboard starts to serve.
 	Sources func() ([]Source, error)
+	// Answers passes answers on to waiting processes.
+	Answers answer.Desk
 	Version string
 	// Executable is the getspin program, which runs again in the background.
 	Executable string
@@ -205,7 +208,7 @@ func (c Control) Serve(ctx context.Context, port int) error {
 	if err := c.save(saved); err != nil {
 		return err
 	}
-	s := &server{key: saved.Key, build: c.build(), version: c.Version, port: port, records: &records{sources: sources, open: map[string]opened{}}}
+	s := &server{key: saved.Key, build: c.build(), version: c.Version, port: port, records: &records{sources: sources, answers: c.Answers, open: map[string]opened{}}}
 	return s.serve(ctx, listeners, idleLimit)
 }
 

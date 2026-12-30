@@ -63,8 +63,26 @@ func describeChange(r domain.ResourceChange) string {
 
 func Time(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
 
-func Plan(plan domain.DeploymentPlan) string {
-	var p Page
+// PlanView is everything a plan says. The terminal and the dashboard both show all of it.
+type PlanView struct {
+	Rows  []PlanRow  `json:"rows"`
+	Lists []PlanList `json:"lists"`
+}
+
+type PlanRow struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+type PlanList struct {
+	Title   string   `json:"title"`
+	Items   []string `json:"items"`
+	Warning bool     `json:"warning"`
+}
+
+// View describes a plan. Its text is clean. Lists without items are left out, except for
+// the infrastructure changes: there, "none" is worth knowing.
+func View(plan domain.DeploymentPlan) PlanView {
 	source, artifact := plan.Source, plan.Artifact
 	network := "allowed only while installing"
 	if artifact.Network == domain.NetworkFull {
@@ -74,29 +92,57 @@ func Plan(plan domain.DeploymentPlan) string {
 	if plan.Cost.Available {
 		cost = fmt.Sprintf("about %.2f %s per month, assuming %s", plan.Cost.MonthlyAmount, plan.Cost.Currency, strings.Join(plan.Cost.Assumptions, "; "))
 	}
-
-	p.Line("Deployment plan %s", plan.PlanID)
-	p.Row("Project", "%s (%s)", plan.Project, plan.Environment)
-	p.Row("Account", "%s in %s", plan.Target.AccountID, plan.Target.Region)
-	p.Row("Source", "%s, branch %s", source.Repository, source.Branch)
-	p.Row("Commit", "%s %s", source.Commit.SHA, source.Commit.Subject)
-	p.Row("Live now", "%s", cmp.Or(source.LiveCommitSHA.Short(), "nothing yet"))
-	p.Row("Build", "%d files, %s, network %s", artifact.FileCount, terminal.FormatBytes(artifact.TotalSize), network)
-	p.Row("Cost", "%s", cost)
-	p.List("Commits since the live release", Each(source.CommitsSinceLive, Commit))
-	p.List("Local changes NOT included", source.ExcludedChanges)
-	if len(plan.Resources) == 0 {
-		p.Line("  Infrastructure changes: none")
+	v := PlanView{Lists: []PlanList{}}
+	row := func(label, format string, args ...any) {
+		v.Rows = append(v.Rows, PlanRow{label, terminal.Clean(fmt.Sprintf(format, args...))})
 	}
-	p.List("Infrastructure changes", Each(plan.Resources, describeChange))
-	p.List("WARNING: these resources will be deleted or replaced", Each(plan.DestructiveChanges(), describeChange))
-	p.List("Required permissions", plan.RequiredPermissions)
-	p.List("WARNING: permissions that appear to be missing", plan.MissingPermissions)
+	list := func(title string, items []string, warning bool) {
+		v.Lists = append(v.Lists, PlanList{title, Each(items, terminal.Clean), warning})
+	}
+	optional := func(title string, items []string, warning bool) {
+		if len(items) > 0 {
+			list(title, items, warning)
+		}
+	}
+
+	row("Project", "%s (%s)", plan.Project, plan.Environment)
+	row("Account", "%s in %s", plan.Target.AccountID, plan.Target.Region)
+	row("Source", "%s, branch %s", source.Repository, source.Branch)
+	row("Commit", "%s %s", source.Commit.SHA, source.Commit.Subject)
+	row("Live now", "%s", cmp.Or(source.LiveCommitSHA.Short(), "nothing yet"))
+	row("Build", "%d files, %s, network %s", artifact.FileCount, terminal.FormatBytes(artifact.TotalSize), network)
+	row("Cost", "%s", cost)
+	optional("Commits since the live release", Each(source.CommitsSinceLive, Commit), false)
+	optional("Local changes NOT included", source.ExcludedChanges, false)
+	list("Infrastructure changes", Each(plan.Resources, describeChange), false)
+	optional("these resources will be deleted or replaced", Each(plan.DestructiveChanges(), describeChange), true)
+	optional("Required permissions", plan.RequiredPermissions, false)
+	optional("permissions that appear to be missing", plan.MissingPermissions, true)
 	warnings := plan.Warnings
 	if source.RedeploysRolledBackCommit {
 		warnings = append([]string{"This commit was rolled back earlier."}, warnings...)
 	}
-	p.List("WARNING", warnings)
+	optional("", warnings, true)
+	return v
+}
+
+func Plan(plan domain.DeploymentPlan) string {
+	var p Page
+	p.Line("Deployment plan %s", plan.PlanID)
+	view := View(plan)
+	for _, row := range view.Rows {
+		p.Row(row.Label, "%s", row.Value)
+	}
+	for _, list := range view.Lists {
+		title := list.Title
+		if list.Warning {
+			title = strings.TrimSuffix("WARNING: "+title, ": ")
+		}
+		if len(list.Items) == 0 {
+			p.Line("  %s: none", title)
+		}
+		p.List(title, list.Items)
+	}
 	return p.String()
 }
 
