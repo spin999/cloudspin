@@ -353,7 +353,7 @@ New entries for `internal/architecture_test.go`, which both people review:
 New module dependencies, each needed because writing them ourselves would be worse:
 
 - `modernc.org/sqlite`
-- AWS SDK for Go v2: `config`, `service/sts`, `service/s3`, `service/cloudfront`, `service/cloudfrontkeyvaluestore` and `service/resourcegroupstaggingapi`. The prototype confirmed `cloudfrontkeyvaluestore` signs with SigV4A and reads `aws login` sessions with no extra code.
+- AWS SDK for Go v2: `config`, `service/sts`, `service/s3`, `service/cloudfront`, `service/cloudfrontkeyvaluestore`, `service/resourcegroupstaggingapi`, and `service/iam` for the policy simulator in `MissingPermissions`. The prototype confirmed `cloudfrontkeyvaluestore` signs with SigV4A and reads `aws login` sessions with no extra code.
 
 ## 8. Testing
 

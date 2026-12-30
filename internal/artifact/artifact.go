@@ -119,7 +119,7 @@ func (in *inspection) addFile(name string) error {
 	if sourceMap.found && isCode(name) {
 		in.warnings = append(in.warnings, name+" contains a source map, so visitors can read your original source code.")
 	}
-	file.Immutable = hasContentHash(in.spec.Framework, name)
+	file.Immutable = HasContentHash(in.spec.Framework, name)
 	in.files = append(in.files, file)
 	return nil
 }

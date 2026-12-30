@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -88,33 +89,56 @@ func TestInspectRejects(t *testing.T) {
 	}
 }
 
+var contentHashCases = []struct {
+	framework domain.Framework
+	name      string
+	want      bool
+}{
+	{domain.FrameworkVite, "assets/index-DiwrgTda.js", true},
+	{domain.FrameworkVite, "assets/logo-3f9a1c2b.svg", true},
+	{domain.FrameworkVite, "assets/a-b_-x9Q_z.css", true},
+	{domain.FrameworkVite, "assets/my-document.pdf", false},
+	{domain.FrameworkVite, "assets/logo-version2.png", false},
+	{domain.FrameworkVite, "assets/photo-IMG12345.jpg", false},
+	{domain.FrameworkVite, "assets/report-20240101.pdf", false},
+	{domain.FrameworkVite, "index-DiwrgTda.js", false},
+	{domain.FrameworkVue, "js/app.3f9a1c2b.js", true},
+	{domain.FrameworkVue, "js/app.js", false},
+	{domain.FrameworkAngular, "main-ABCDEFGH.js", true},
+	{domain.FrameworkAngular, "chunk-5NWK3LQ7.js", true},
+	{domain.FrameworkAngular, "logo-ABCDEFGH.png", false},
+	{domain.FrameworkNext, "_next/static/chunks/main-0a1b2c3d4e5f6071.js", true},
+	{domain.FrameworkNext, "_next/static/build/_buildManifest.js", false},
+	{domain.FrameworkStatic, "assets/index-DiwrgTda.js", false},
+	{domain.FrameworkVite, "assets/page-DiwrgTda.html", false},
+}
+
 func TestContentHashes(t *testing.T) {
-	for _, tt := range []struct {
-		framework domain.Framework
-		name      string
-		want      bool
-	}{
-		{domain.FrameworkVite, "assets/index-DiwrgTda.js", true},
-		{domain.FrameworkVite, "assets/logo-3f9a1c2b.svg", true},
-		{domain.FrameworkVite, "assets/a-b_-x9Q_z.css", true},
-		{domain.FrameworkVite, "assets/my-document.pdf", false},
-		{domain.FrameworkVite, "assets/logo-version2.png", false},
-		{domain.FrameworkVite, "assets/photo-IMG12345.jpg", false},
-		{domain.FrameworkVite, "assets/report-20240101.pdf", false},
-		{domain.FrameworkVite, "index-DiwrgTda.js", false},
-		{domain.FrameworkVue, "js/app.3f9a1c2b.js", true},
-		{domain.FrameworkVue, "js/app.js", false},
-		{domain.FrameworkAngular, "main-ABCDEFGH.js", true},
-		{domain.FrameworkAngular, "chunk-5NWK3LQ7.js", true},
-		{domain.FrameworkAngular, "logo-ABCDEFGH.png", false},
-		{domain.FrameworkNext, "_next/static/chunks/main-0a1b2c3d4e5f6071.js", true},
-		{domain.FrameworkNext, "_next/static/build/_buildManifest.js", false},
-		{domain.FrameworkStatic, "assets/index-DiwrgTda.js", false},
-		{domain.FrameworkVite, "assets/page-DiwrgTda.html", false},
-	} {
-		if got := hasContentHash(tt.framework, tt.name); got != tt.want {
+	for _, tt := range contentHashCases {
+		if got := HasContentHash(tt.framework, tt.name); got != tt.want {
 			t.Errorf("%s %s: got %v", tt.framework, tt.name, got)
 		}
+	}
+}
+
+func TestContentHashRuleMatchesHasContentHash(t *testing.T) {
+	for _, tt := range contentHashCases {
+		rule := ContentHashRule(tt.framework)
+		got := false
+		switch {
+		case strings.HasSuffix(tt.name, ".html"):
+		case rule.Bundle != "" && regexp.MustCompile(rule.Bundle).MatchString(tt.name):
+			got = true
+		case rule.Pattern != "":
+			match := regexp.MustCompile(rule.Pattern).FindStringSubmatch(tt.name)
+			got = match != nil && !regexp.MustCompile(rule.Ordinary).MatchString(match[1])
+		}
+		if got != tt.want {
+			t.Errorf("%s %s: the rule gives %v", tt.framework, tt.name, got)
+		}
+	}
+	if rule := ContentHashRule(domain.FrameworkStatic); rule.Pattern != "" || rule.Bundle != "" || rule.Ordinary == "" {
+		t.Errorf("static rule = %+v", rule)
 	}
 }
 

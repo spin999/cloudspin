@@ -1,0 +1,8 @@
+{"format_version":"1.2","terraform_version":"1.13.13","resource_changes":[
+{"address":"aws_s3_bucket.site","mode":"managed","type":"aws_s3_bucket","name":"x","change":{"actions":["create"]}},
+{"address":"data.aws_iam_policy_document.site","mode":"data","type":"aws_iam_policy_document","name":"x","change":{"actions":["read"]}},
+{"address":"aws_cloudfront_distribution.site","mode":"managed","type":"aws_cloudfront_distribution","name":"x","change":{"actions":["create"]}},
+{"address":"aws_cloudfront_function.router","mode":"managed","type":"aws_cloudfront_function","name":"x","change":{"actions":["create"]}},
+{"address":"aws_cloudfront_key_value_store.live","mode":"managed","type":"aws_cloudfront_key_value_store","name":"x","change":{"actions":["create"]}},
+{"address":"aws_cloudfront_origin_access_control.site","mode":"managed","type":"aws_cloudfront_origin_access_control","name":"x","change":{"actions":["create"]}}
+]}
