@@ -5,56 +5,98 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>getSpin</title>
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon.png" type="image/png">
 <link rel="preload" href="familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
 <body>
 <header class="top">
-  <p class="brand"><img src="icon.svg" alt="" width="26" height="26">getSpin</p>
-  <label class="picker" id="picker" hidden>Project <select id="project"></select></label>
-  <p class="link-state" id="connection" role="status"></p>
+  <p class="brand"><img class="on-light" src="logo-light.png" alt="Spin" width="99" height="42"><img class="on-dark" src="logo-dark.png" alt="Spin" width="99" height="42"></p>
+  <nav class="views glass" id="views" aria-label="Views" hidden>
+    <button type="button" data-view="projects" hidden>Projects</button>
+    <button type="button" data-view="overview">Overview</button>
+    <button type="button" data-view="log">Log</button>
+    <button type="button" data-view="deployments">Deployments</button>
+  </nav>
+  <div class="status glass">
+    <button type="button" class="picker" id="picker" popovertarget="switcher" hidden></button>
+    <p class="link-state" id="connection" role="status"></p>
+  </div>
 </header>
+<div class="switcher glass" id="switcher" popover><ul id="switches" aria-label="Projects"></ul></div>
 
-<main id="message" class="message" hidden>
+<div class="rail">
+  <nav class="glass" id="sections" aria-label="Sections" hidden>
+    <button type="button" data-section="stages"><svg viewBox="0 0 20 20"><path d="M3.5 9 10 3.5 16.5 9v7a.8.8 0 0 1-.8.8H4.3a.8.8 0 0 1-.8-.8zM8 16.5v-4.5h4v4.5"/></svg><span>Stages</span></button>
+    <button type="button" data-section="log-card"><svg viewBox="0 0 20 20"><path d="M4 5.5h12M4 10h12M4 14.5h7"/></svg><span>Log</span></button>
+    <button type="button" data-section="details-card"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.75"/><path d="M10 9.5v4M10 6.6v.1"/></svg><span>Details</span></button>
+    <button type="button" data-section="releases-card"><svg viewBox="0 0 20 20"><path d="M10 3 16.5 6.5v7L10 17l-6.5-3.5v-7zM3.7 6.6 10 10l6.3-3.4M10 10v7"/></svg><span>Releases</span></button>
+  </nav>
+  <div class="glass" id="themes" role="group" aria-label="Appearance">
+    <button type="button" data-theme="light"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.25"/><path d="M10 2.5v1.5M10 16v1.5M2.5 10H4M16 10h1.5M4.7 4.7l1 1M14.3 14.3l1 1M4.7 15.3l1-1M14.3 5.7l1-1"/></svg><span>Light</span></button>
+    <button type="button" data-theme="dark"><svg viewBox="0 0 20 20"><path d="M16.5 11.7A6.8 6.8 0 1 1 8.3 3.5a5.4 5.4 0 0 0 8.2 8.2z"/></svg><span>Dark</span></button>
+  </div>
+</div>
+
+<main id="message" class="message card" hidden>
   <h1 id="message-title"></h1>
   <p id="message-text"></p>
   <pre id="message-command"></pre>
 </main>
 
-<main id="board" hidden>
+<main id="all" hidden>
+  <section class="now" aria-labelledby="all-title"><div><h1 id="all-title">Projects</h1><p class="facts" id="all-facts"></p></div></section>
+  <ul class="projects" id="projects"></ul>
+</main>
+
+<main id="board" data-view="overview" hidden>
   <p class="simulation" id="simulation" hidden>Simulation. Nothing was built, uploaded or deployed.</p>
   <section class="now" aria-labelledby="headline">
     <div>
       <h1 id="headline"></h1>
       <p class="facts" id="facts"></p>
     </div>
-    <p class="clock"><span id="elapsed"></span><button type="button" id="latest" hidden>Show the newest deployment</button></p>
+    <p class="clock"><button type="button" class="pill" id="latest" hidden>Show the newest</button><span id="elapsed"></span></p>
   </section>
 
-  <ol class="belt" id="belt" aria-label="Stages"></ol>
-  <div class="notice" id="notice" role="status" hidden><p id="notice-title"></p><p id="notice-text"></p></div>
+  <div class="grid">
+    <section class="card recent" aria-labelledby="recent-title">
+      <h2 id="recent-title">Deployments</h2>
+      <p class="hint">Pick one to see what happened</p>
+      <label class="search"><span class="sr">Search deployments</span><input id="search" type="search" placeholder="Search" autocomplete="off" spellcheck="false"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="4.75"/><path d="m12.6 12.6 3.6 3.6"/></svg></label>
+      <ul id="recent"></ul>
+    </section>
 
-  <div class="columns">
-    <section class="log" aria-labelledby="log-title">
-      <div class="heading"><h2 id="log-title">Log</h2><button type="button" id="follow" hidden>Jump to the newest line</button></div>
+    <section class="card stages" id="stages" tabindex="-1" aria-labelledby="stages-title">
+      <div class="heading">
+        <div><h2 id="stages-title">Stages</h2><p class="hint">Working time so far, without the time it waited for you</p></div>
+        <ul class="legend" id="legend" hidden><li class="this">This deployment</li><li class="usual">Usual</li></ul>
+      </div>
+      <figure class="chart" id="chart" aria-hidden="true"></figure>
+      <ol class="belt" id="belt" aria-label="Stages"></ol>
+      <div class="notice" id="notice" role="status" hidden><p id="notice-title"></p><p id="notice-text"></p></div>
+    </section>
+
+    <section class="card log" id="log-card" tabindex="-1" aria-labelledby="log-title">
+      <div class="heading"><h2 id="log-title">Log</h2><button type="button" class="pill" id="follow" hidden>Jump to the newest line</button></div>
       <div class="lines" id="log" tabindex="0" role="log" aria-live="off" aria-labelledby="log-title"></div>
     </section>
-    <div class="side">
-      <section aria-labelledby="details-title"><h2 id="details-title">Details</h2><dl id="details"></dl></section>
-      <section id="changes-section" aria-labelledby="changes-title" hidden><h2 id="changes-title">Infrastructure changes</h2><ul id="changes"></ul></section>
-      <section aria-labelledby="releases-title"><h2 id="releases-title">Releases</h2><ul id="releases"></ul></section>
-    </div>
-  </div>
 
-  <section class="history" aria-labelledby="history-title">
-    <h2 id="history-title">All deployments</h2>
-    <div class="scroll"><table>
-      <thead><tr><th scope="col">Deployment</th><th scope="col">Outcome</th><th scope="col">Commit</th><th scope="col">Started</th><th scope="col">Took</th></tr></thead>
-      <tbody id="history"></tbody>
-    </table></div>
-  </section>
+    <div class="side">
+      <section class="card" id="details-card" tabindex="-1" aria-labelledby="details-title"><h2 id="details-title">Details</h2><dl id="details"></dl></section>
+      <section class="card" id="changes-section" aria-labelledby="changes-title" hidden><h2 id="changes-title">Infrastructure changes</h2><ul class="rows" id="changes"></ul></section>
+      <section class="card" id="releases-card" tabindex="-1" aria-labelledby="releases-title"><h2 id="releases-title">Releases</h2><ul class="rows" id="releases"></ul></section>
+    </div>
+
+    <section class="card history" aria-labelledby="history-title">
+      <h2 id="history-title">All deployments</h2>
+      <div class="scroll"><table>
+        <thead><tr><th scope="col">Deployment</th><th scope="col">Outcome</th><th scope="col">Commit</th><th scope="col">Started</th><th scope="col">Took</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table></div>
+    </section>
+  </div>
 </main>
 </body>
 </html>

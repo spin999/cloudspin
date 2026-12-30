@@ -112,7 +112,7 @@ func TestOnlyTheKeyAndLocalhostOpenTheData(t *testing.T) {
 	if status, _ := s.request("GET", "/api/overview", testKey, "evil.example:"+strconv.Itoa(s.port)); status != http.StatusForbidden {
 		t.Errorf("foreign host: %d", status)
 	}
-	for _, path := range []string{"/", "/app.js", "/style.css", "/icon.svg", "/familjen-grotesk.woff2"} {
+	for _, path := range []string{"/", "/app.js", "/chart.js", "/glass.js", "/style.css", "/icon.png", "/logo-light.png", "/logo-dark.png", "/familjen-grotesk.woff2"} {
 		status, body := s.request("GET", path, "", "")
 		if status != http.StatusOK || strings.Contains(body, testKey) {
 			t.Errorf("%s: %d", path, status)
@@ -291,5 +291,55 @@ func TestAKeyThatOthersCouldReadIsReplaced(t *testing.T) {
 	}
 	if saved, found, err := c.load(); found || saved.Key != "" || err != nil {
 		t.Errorf("got %+v, %v, %v", saved, found, err)
+	}
+}
+
+func TestComparesOnlyWithEarlierSuccesses(t *testing.T) {
+	p, err := newStore(t).Open(state.Key{AccountID: "123456789012", Project: "shop", Environment: domain.EnvironmentProduction})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	lock, err := p.Lock(state.Holder{PID: os.Getpid(), Purpose: state.PurposePlan, StartedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Release()
+	start := time.Now().Add(-time.Hour)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	deploy := func(id domain.DeploymentID, after time.Duration, release domain.ReleaseID) {
+		t.Helper()
+		at := start.Add(after)
+		must(lock.CreateDeployment(state.Deployment{ID: id, Operation: domain.OperationDeploy, State: domain.StateCheckingSource, StartedAt: at, Branch: "main"}))
+		if release == "" {
+			must(lock.Advance(id, domain.StateFailed, at))
+			return
+		}
+		for _, next := range []domain.State{domain.StatePlanned, domain.StateApproved, domain.StateUploading, domain.StatePublishing, domain.StateVerifying} {
+			must(lock.Advance(id, next, at))
+		}
+		must(lock.SaveRelease(state.Release{Release: domain.Release{ReleaseID: release, DeploymentID: id, Branch: "main", PublishedAt: at}, VerifiedAt: at}))
+		must(lock.Succeed(id, release, at))
+	}
+	deploy("dep_11111111", 0, "rel_11111111")
+	deploy("dep_22222222", time.Minute, "")
+	deploy("dep_33333333", 2*time.Minute, "rel_33333333")
+	deploy("dep_44444444", 3*time.Minute, "rel_44444444")
+
+	middle, err := p.Deployment("dep_33333333")
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := earlierStages(p, middle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(earlier) != 1 || !earlier[0][0].EnteredAt.Equal(start) || earlier[0][len(earlier[0])-1].State != domain.StateSucceeded {
+		t.Errorf("got %+v, want only the first deployment", earlier)
 	}
 }

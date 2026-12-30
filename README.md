@@ -36,6 +36,8 @@ GETSPIN_SIMULATE=local-changes bin/getspin deploy
 
 Simulated runs always say so. They are recorded in `~/.getspin-simulation`, apart from real deployments, so that the dashboard can show them. Without the variable, unfinished commands fail.
 
+To work on the dashboard page, run `make dashboard-preview` and open http://127.0.0.1:7750. It shows every state of the page with invented data, and reloads when a file in `internal/dashboard/page` is saved.
+
 ## Exit codes
 
 | Code | Meaning |

@@ -16,6 +16,7 @@ import (
 const (
 	historyLength = 30
 	logPage       = 500
+	comparedWith  = 5
 )
 
 // Source is a place with records of deployments.
@@ -65,6 +66,9 @@ type details struct {
 	Stages []stage   `json:"stages"`
 	Plan   *plan     `json:"plan,omitzero"`
 	Logs   []logLine `json:"logs"`
+	// Earlier has the stages of the successful deployments before this one, newest first.
+	// They show how long each stage usually takes.
+	Earlier [][]stage `json:"earlier"`
 }
 
 type stage struct {
@@ -230,7 +234,7 @@ func (r *records) fill(p *project, a at) error {
 func (r *records) details(projectID string, id domain.DeploymentID, after int64) (details, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	d := details{Stages: []stage{}, Logs: []logLine{}}
+	d := details{Stages: []stage{}, Logs: []logLine{}, Earlier: [][]stage{}}
 	found, err := r.find()
 	if err != nil {
 		return d, err
@@ -247,12 +251,11 @@ func (r *records) details(projectID string, id domain.DeploymentID, after int64)
 	if err != nil {
 		return d, err
 	}
-	stages, err := from.Stages(id)
-	if err != nil {
+	if d.Stages, err = stagesOf(from, id); err != nil {
 		return d, err
 	}
-	for _, s := range stages {
-		d.Stages = append(d.Stages, stage{s.State, s.EnteredAt})
+	if d.Earlier, err = earlierStages(from, saved); err != nil {
+		return d, err
 	}
 	if saved.PlanID != "" {
 		p, err := from.Plan(saved.PlanID)
@@ -271,6 +274,36 @@ func (r *records) details(projectID string, id domain.DeploymentID, after int64)
 		d.Logs = append(d.Logs, logLine{l.Seq, l.At, l.Stage, terminal.Clean(l.Text)})
 	}
 	return d, err
+}
+
+func stagesOf(from *state.Project, id domain.DeploymentID) ([]stage, error) {
+	saved, err := from.Stages(id)
+	list := []stage{}
+	for _, s := range saved {
+		list = append(list, stage{s.State, s.EnteredAt})
+	}
+	return list, err
+}
+
+func earlierStages(from *state.Project, d state.Deployment) ([][]stage, error) {
+	list := [][]stage{}
+	saved, err := from.Deployments(historyLength)
+	if err != nil {
+		return list, err
+	}
+	for _, other := range saved {
+		if other.Operation != d.Operation || other.State != domain.StateSucceeded || !other.StartedAt.Before(d.StartedAt) {
+			continue
+		}
+		stages, err := stagesOf(from, other.ID)
+		if err != nil {
+			return list, err
+		}
+		if list = append(list, stages); len(list) == comparedWith {
+			break
+		}
+	}
+	return list, nil
 }
 
 // explain returns the text of a known error. Others may contain anything.
