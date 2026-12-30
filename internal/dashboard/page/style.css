@@ -267,6 +267,8 @@ dd { overflow-wrap: anywhere; }
 .rows { margin-top: .5rem; }
 .rows li { display: grid; grid-template-columns: 2.375rem minmax(0, 1fr) auto; align-items: center; gap: 0 .8rem; padding: .5rem 0; overflow-wrap: anywhere; font-size: .9375rem; line-height: 1.35; }
 .rows li > p { min-width: 0; }
+/* A message instead of rows has no tile beside it. */
+.rows .none { display: block; }
 .rows small { display: block; font-size: .8125rem; color: var(--quiet); }
 .tile { width: 2.375rem; height: 2.375rem; border-radius: 12px; display: grid; place-items: center; background: var(--ink); color: var(--on-ink); font-size: 1.125rem; line-height: 1; }
 .live { font-size: .875rem; font-weight: 600; color: light-dark(#ffffff, #121513); background: var(--good); border-radius: 99px; padding: .15rem .7rem; }
