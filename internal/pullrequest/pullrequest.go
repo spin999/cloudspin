@@ -26,7 +26,7 @@ const settleTime = 20 * time.Second
 type Approvals interface {
 	// Use uses up an approval of subject. Without one, it returns an error that carries a
 	// request for it.
-	Use(subject domain.Subject) error
+	Use(projectRoot string, subject domain.Subject) error
 }
 
 // Service implements the pull request operations of engine.PullRequests.
@@ -76,7 +76,7 @@ func (s *Service) OpenPullRequest(ctx context.Context, in engine.OpenPullRequest
 	if err != nil {
 		return none, err
 	}
-	if err := s.approvals.Use(p.subject); err != nil {
+	if err := s.approvals.Use(in.ProjectRoot, p.subject); err != nil {
 		return none, err
 	}
 	head, err := p.publish(ctx)
@@ -163,7 +163,7 @@ func (s *Service) MergePullRequest(ctx context.Context, in engine.MergePullReque
 	case !slices.Contains(pr.MergeMethods, in.Method):
 		return none, blocked(in.Number, "The repository does not allow the method "+string(in.Method)+".")
 	}
-	if err := s.approvals.Use(domain.MergePullRequestSubject{
+	if err := s.approvals.Use(in.ProjectRoot, domain.MergePullRequestSubject{
 		Repository: hub.String(), Number: in.Number, DeploymentBranch: pr.DeploymentBranch, HeadSHA: in.HeadSHA, Method: in.Method,
 	}); err != nil {
 		return none, err

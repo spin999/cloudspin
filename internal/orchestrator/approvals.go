@@ -67,6 +67,23 @@ func (a Approvals) Approve(ctx context.Context, projectRoot string, id domain.Re
 	return approved, p.RecordApproval(id, approved)
 }
 
+// Use uses up an approval for an action that is not a deployment. The request is saved, so
+// that getspin approve finds it in another terminal. Before a project has a readable
+// configuration there is no place for it, and only this process knows it.
+func (a Approvals) Use(projectRoot string, subject domain.Subject) error {
+	p, err := a.open(projectRoot)
+	if err != nil {
+		return a.Memory.Use(subject)
+	}
+	defer p.Close()
+	id, err := a.require(p, subject)
+	if err != nil {
+		return err
+	}
+	_, err = p.UseApproval(id, a.Now())
+	return err
+}
+
 var reasonOrder = []domain.ErrorCode{domain.CodeApprovalRequired, domain.CodeApprovalMethodNotAllowed, domain.CodeApprovalUsed, domain.CodeApprovalExpired}
 
 func (a Approvals) require(p *state.Project, subject domain.Subject) (domain.ApprovalID, error) {
