@@ -181,6 +181,61 @@ One page on `http://localhost:7746` shows every project on this computer: the st
 - It listens on this computer only. Its link contains a key, because other users of the computer can reach the port but must not see the logs.
 - It loads nothing from the internet.
 
+### 4.6 Answering from the dashboard (proposed)
+
+**Status: parked until Person B (Asmit) confirms. Nothing here is built, and the read-only rule in 4.5 applies until then.**
+
+Today the developer sees on the dashboard that a deployment waits, but must go back to the terminal or Claude to answer. This proposal lets them answer on the page.
+
+**What can be answered**
+
+| Question | On the dashboard |
+|---|---|
+| Approve or cancel a plan | First version |
+| The branch moved: rebuild, publish the approved build or cancel (7.4) | Next |
+| Merge the pull request (7.2) | Next |
+| Which local files to include (7.2) | Later: the page must show the changes first |
+| Roll back, destroy | Later: with a stricter confirmation, such as typing the project name |
+| Setup, AWS sign-in, secrets | Never: these stay in the terminal |
+
+**How it works**
+
+1. The page shows the full plan: account, region, commit, every resource change, warnings and cost. Then it offers "Approve" and "Cancel".
+2. The answer goes to the getSpin process that is waiting. That process still makes every check in 4.4. The dashboard itself never deploys, and never takes the deployment lock.
+3. The developer can answer in any place that asks. The first answer counts, and later ones are refused with a clear message.
+4. When no process waits any more, the page offers no answer and says which command to run.
+5. The record names the new approval method, `dashboard`.
+
+**Keeping agents out**
+
+An agent that controls the browser could press "Approve", so a click alone is not enough. Cancelling needs no proof. Approving also needs one of these:
+
+- **Confirmation by the operating system,** such as Touch ID. Preferred. The waiting process asks for it, not the page.
+- **A short code shown in the terminal,** where the first is not available. It is valid once, for one plan. It must never appear in an MCP answer, a log or the saved records, because an agent could read it there.
+
+A deployment started from Claude has no terminal to show a code in. Without confirmation by the operating system, it is still approved in Claude. The known limit in 4.4 stays: an agent with unrestricted shell access runs as the developer.
+
+**What Person B needs to confirm**
+
+1. `dashboard` becomes an approval method in the shared contract (S4), and the state records accept it. An older getSpin must refuse such a record clearly.
+2. The approval checks of B5 accept it for the same plans as the terminal.
+3. How the answer reaches the waiting process. The branch `b5-b9-deploy` saves approval requests and approvals in the project records, so there are two ways:
+   - The waiting process checks the records for an approval while it asks. Simple, but the proof must then be checked before the approval is saved.
+   - A private local socket in the project's state folder passes the answer on, and only the waiting process saves it. More work, but one process stays in charge of the proof.
+4. Whether the first version is part of the MVP or follows it.
+
+**To find out before building**
+
+- Whether Claude closes its own question when the developer answers on the dashboard, or leaves it open.
+- Which confirmation to use on Windows and Linux.
+
+**Done when**
+
+- A plan approved on the dashboard deploys, and a changed, expired or used one is refused.
+- Two answers at the same time lead to exactly one result.
+- A request with the dashboard key but without the proof is refused.
+- A cancelled operating-system confirmation approves nothing.
+
 ## 5. Architecture
 
 ```text
@@ -893,6 +948,7 @@ Possible later capabilities include remote shared state, shared projects, SSO, r
 | Build before provisioning | A broken build creates no resources | The developer waits for the build before seeing the plan |
 | No pushes trigger a deployment | Follows from removing external CI/CD | Each deployment must be started by the developer |
 | Releases switch through a pointer | Atomic publishing and fast rollback | Adds a CloudFront Function and KeyValueStore |
+| Answering from the dashboard (4.6). Parked, waiting for Person B | The developer can approve where they see the plan | A new approval method, and proof that a person approved |
 | AWS static hosting only in the MVP | One complete, reliable workflow first | GCP and Azure users wait |
 
 ### Open questions
@@ -900,7 +956,7 @@ Possible later capabilities include remote shared state, shared projects, SSO, r
 - Which open-source license and contribution model to adopt.
 - Which container runtimes to support officially besides Docker.
 - How to source pricing data for estimates.
-- Whether to add an operating-system confirmation, such as Touch ID, for approvals.
+- Whether to add an operating-system confirmation, such as Touch ID, for approvals. The proposal in 4.6 depends on it.
 
 ---
 
