@@ -68,9 +68,13 @@ func newProject(t *testing.T) *project {
 	p.git("commit", "-q", "-m", "first")
 	p.git("push", "-q", "-u", "origin", "main")
 	p.approvals = approval.New(func() time.Time { return p.now }, approval.RandomID)
-	p.service = pullrequest.New(p.hub, source.Git{Stream: p.hub}, p.approvals, func() time.Time { return p.now })
+	p.service = pullrequest.New(p.hub, source.Git{Stream: p.hub}, inMemory{p.approvals}, func() time.Time { return p.now })
 	return p
 }
+
+type inMemory struct{ *approval.Memory }
+
+func (m inMemory) Use(_ string, subject domain.Subject) error { return m.Memory.Use(subject) }
 
 func sampleConfig(t *testing.T) string {
 	t.Helper()

@@ -29,6 +29,13 @@ type Prompt struct {
 	lines  *bufio.Reader
 	out    io.Writer
 	secret func(fd int) ([]byte, error)
+	// unread is a read that a cancelled question left behind.
+	unread chan line
+}
+
+type line struct {
+	text string
+	err  error
 }
 
 // NewPrompt reads answers from in and writes questions to out.
@@ -97,7 +104,7 @@ func (p *Prompt) Secret(ctx context.Context, question string) (string, error) {
 
 func (p *Prompt) ask(ctx context.Context, question string) (string, error) {
 	fmt.Fprint(p.out, question)
-	answer, err := wait(ctx, func() (string, error) { return p.lines.ReadString('\n') })
+	answer, err := p.readLine(ctx)
 	if err != nil {
 		fmt.Fprintln(p.out)
 		return "", err
@@ -105,25 +112,50 @@ func (p *Prompt) ask(ctx context.Context, question string) (string, error) {
 	return strings.TrimSpace(answer), nil
 }
 
-// wait returns when read does, or when ctx is cancelled. A blocked terminal read cannot
-// be interrupted, so in that case it is abandoned: the process is about to exit.
-func wait(ctx context.Context, read func() (string, error)) (string, error) {
-	type result struct {
-		text string
-		err  error
+// readLine continues the read of a cancelled question, because a blocked read cannot be
+// interrupted, and two at once would compete for the answer.
+func (p *Prompt) readLine(ctx context.Context) (string, error) {
+	select {
+	case <-p.unread:
+		p.unread = nil // It was typed for the cancelled question.
+	default:
 	}
-	done := make(chan result, 1)
+	if p.unread == nil {
+		next := make(chan line, 1)
+		go func() {
+			text, err := p.lines.ReadString('\n')
+			next <- line{text, err}
+		}()
+		p.unread = next
+	}
+	select {
+	case <-ctx.Done():
+		return "", ErrStopped
+	case read := <-p.unread:
+		p.unread = nil
+		return settled(ctx, read)
+	}
+}
+
+func settled(ctx context.Context, read line) (string, error) {
+	if errors.Is(read.err, io.EOF) || ctx.Err() != nil {
+		return "", ErrStopped
+	}
+	return read.text, read.err
+}
+
+// wait returns when read does, or when ctx is cancelled. Then the read is abandoned: the
+// process is about to exit.
+func wait(ctx context.Context, read func() (string, error)) (string, error) {
+	done := make(chan line, 1)
 	go func() {
 		text, err := read()
-		done <- result{text, err}
+		done <- line{text, err}
 	}()
 	select {
 	case <-ctx.Done():
 		return "", ErrStopped
-	case r := <-done:
-		if errors.Is(r.err, io.EOF) || ctx.Err() != nil {
-			return "", ErrStopped
-		}
-		return r.text, r.err
+	case read := <-done:
+		return settled(ctx, read)
 	}
 }

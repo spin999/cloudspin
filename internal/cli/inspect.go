@@ -92,12 +92,12 @@ func (r *runner) logsCommand() *cobra.Command {
 }
 
 func (r *runner) unlockCommand() *cobra.Command {
-	return r.newCommand("unlock", "Clear a lock left by a stopped deployment", cobra.NoArgs,
+	return r.newCommand("unlock", "Settle a deployment that was interrupted", cobra.NoArgs,
 		func(ctx context.Context, s *session, _ []string) (result, error) {
 			cleared, err := s.engine.ClearStaleLock(ctx, s.root)
-			text := "There is no stale lock."
+			text := "No deployment needs to be settled."
 			if cleared {
-				text = "The stale lock was cleared."
+				text = "The interrupted deployment is settled. Run getspin status to see what is live."
 			}
 			return result{data: map[string]any{"cleared": cleared}, text: text}, err
 		})

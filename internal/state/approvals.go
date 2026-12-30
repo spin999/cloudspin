@@ -212,8 +212,14 @@ func (l *Lock) UseApproval(id domain.ApprovalID, at time.Time) (domain.Approval,
 	if err := l.held(); err != nil {
 		return domain.Approval{}, err
 	}
+	return l.project.UseApproval(id, at)
+}
+
+// UseApproval needs no lock, because an approval can be used only once in any case. It is
+// for actions that are not deployments, such as opening a pull request.
+func (p *Project) UseApproval(id domain.ApprovalID, at time.Time) (domain.Approval, error) {
 	var used domain.Approval
-	err := l.project.transaction(func(tx *sql.Tx) error {
+	err := p.transaction(func(tx *sql.Tx) error {
 		var err error
 		used, err = useApproval(tx, id, at)
 		return err

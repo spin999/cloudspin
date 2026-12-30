@@ -9,9 +9,11 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"getspin/internal/answer"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
 	"getspin/internal/mcpserver"
@@ -365,5 +367,81 @@ func TestGuard(t *testing.T) {
 		if got := strings.Contains(out.String(), `"permissionDecision":"deny"`); got != denied {
 			t.Errorf("%s: denied is %v", command, got)
 		}
+	}
+}
+
+func TestReportsWhatWasStarted(t *testing.T) {
+	var started []domain.DeploymentID
+	dev := &developer{answer: yes}
+	c := connect(t, "2025-11-25", dev, func(o *mcpserver.Options) { o.Started = func(id domain.DeploymentID) { started = append(started, id) } })
+	c.ok("start_deployment", c.plan())
+	if len(started) != 1 {
+		t.Errorf("got %v, want the deployment that was approved, once", started)
+	}
+}
+
+func newDesk(t *testing.T) *answer.Desk {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "spin") // Sockets need a short path.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return &answer.Desk{Dir: dir, Presence: func(context.Context) answer.Confirm {
+		return func(context.Context, string) error { return nil }
+	}}
+}
+
+// press answers like the dashboard, as soon as it can.
+func press(t *testing.T, desk *answer.Desk, decision answer.Decision) {
+	hash := simulation.SamplePlan().Hash()
+	for range 400 {
+		if c := desk.Look(hash, true); c.Approve {
+			if err := desk.Send(context.Background(), hash, true, decision); err != nil {
+				t.Error(err)
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Error("no question is open")
+}
+
+func TestAnsweringOnTheDashboard(t *testing.T) {
+	for decision, clientSays := range map[answer.Decision]func(*mcp.ElicitParams) *mcp.ElicitResult{
+		// Whatever the client answers afterwards, the first answer counts.
+		answer.Approve: says("decline", "", nil), answer.Cancel: yes,
+	} {
+		desk := newDesk(t)
+		var started []domain.DeploymentID
+		dev := &developer{answer: func(p *mcp.ElicitParams) *mcp.ElicitResult {
+			press(t, desk, decision)
+			return clientSays(p)
+		}}
+		c := connect(t, "2025-11-25", dev, func(o *mcpserver.Options) {
+			o.Answers, o.Simulated = desk, true
+			o.Started = func(id domain.DeploymentID) { started = append(started, id) }
+		})
+		plan := c.plan()
+		if decision == answer.Cancel {
+			c.refused(domain.CodeApprovalDeclined, "start_deployment", plan)
+			if len(started) != 0 {
+				t.Error("a cancelled plan was started")
+			}
+			continue
+		}
+		c.until(c.ok("start_deployment", plan)["deploymentId"], "SUCCEEDED")
+		if len(started) != 1 {
+			t.Errorf("started %v", started)
+		}
+	}
+}
+
+func TestAnsweringInTheClientEndsTheQuestionOnTheDashboard(t *testing.T) {
+	desk := newDesk(t)
+	c := connect(t, "2025-11-25", &developer{answer: yes}, func(o *mcpserver.Options) { o.Answers, o.Simulated = desk, true })
+	c.until(c.ok("start_deployment", c.plan())["deploymentId"], "SUCCEEDED")
+	if desk.Look(simulation.SamplePlan().Hash(), true).Waiting {
+		t.Error("the dashboard can still answer")
 	}
 }

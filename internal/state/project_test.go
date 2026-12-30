@@ -135,3 +135,37 @@ func TestProjectLock(t *testing.T) {
 	_, err = p.Lock(h)
 	wantCode(t, err, domain.CodeLocked)
 }
+
+func TestOpenWhileABuildReplacesFiles(t *testing.T) {
+	p, store := openProject(t)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			staging, err := os.MkdirTemp(p.ArtifactsDir(), ".new-*")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			for _, name := range []string{"a", "b", "c"} {
+				_ = os.WriteFile(filepath.Join(staging, name), nil, 0o600)
+			}
+			_ = os.RemoveAll(staging)
+		}
+	}()
+	for range 300 {
+		again, err := store.Open(p.Key())
+		if err != nil {
+			t.Error(err)
+			break
+		}
+		again.Close()
+	}
+	close(stop)
+	<-stopped
+}

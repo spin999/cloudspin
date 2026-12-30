@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"getspin/internal/answer"
 	"getspin/internal/command"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
@@ -44,6 +45,8 @@ type Environment struct {
 	Dashboard Dashboard
 	// WriteLink saves a page that leads to a private address, and returns its path.
 	WriteLink func(address string) (string, error)
+	// Answers lets the dashboard answer for a plan. It may be nil.
+	Answers *answer.Desk
 
 	// Stdin is read by the MCP server. Questions use Prompt.
 	Stdin io.ReadCloser
@@ -116,6 +119,7 @@ type session struct {
 	interactive bool
 	// autoDashboard is true until the dashboard was started, or if it should not be.
 	autoDashboard bool
+	followed      followed
 }
 
 func (s *session) info(text string) { fmt.Fprintln(s.Stderr, text) }
@@ -129,9 +133,7 @@ func (r *runner) execute(ctx context.Context, action func(context.Context, *sess
 	if err != nil {
 		return err
 	}
-	if background, ok := s.engine.(interface{ Wait() }); ok {
-		defer background.Wait()
-	}
+	defer s.finish(ctx)
 	out, err := action(ctx, s)
 	if err != nil {
 		return err

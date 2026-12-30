@@ -257,6 +257,9 @@ type ApprovalMethod string
 const (
 	ApprovedInTerminal ApprovalMethod = "terminal"
 	ApprovedInClient   ApprovalMethod = "client_elicitation"
+	// ApprovedOnDashboard permits only deployments. The operating system confirmed that a
+	// person approved.
+	ApprovedOnDashboard ApprovalMethod = "dashboard"
 	// ApprovedByFlag permits only routine releases.
 	ApprovedByFlag ApprovalMethod = "cli_flag"
 )
@@ -291,6 +294,10 @@ func (a Approval) Permits(subject Subject, now time.Time) ErrorCode {
 	switch a.Method {
 	case ApprovedInTerminal, ApprovedInClient:
 		return ""
+	case ApprovedOnDashboard:
+		if _, ok := subject.(DeploySubject); ok {
+			return ""
+		}
 	case ApprovedByFlag:
 		if deploy, ok := subject.(DeploySubject); ok && deploy.Routine {
 			return ""

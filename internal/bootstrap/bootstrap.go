@@ -105,7 +105,7 @@ func deployEngine(o Options) (engine.Engine, engine.ApprovalAuthority, error) {
 	adapter := awscloud.Adapter()
 	return realEngine{
 		cloudAuth: cloudAuth{adapter},
-		Service:   pullrequest.New(command.Exec{}, checks, memory, time.Now),
+		Service:   pullrequest.New(command.Exec{}, checks, approvals, time.Now),
 		Engine: &orchestrator.Engine{
 			Store: store, Source: checks, Cloud: adapter, Approvals: approvals,
 			Builder:  build.Builder{Sandbox: sandbox.New(command.Exec{}, sandbox.DefaultLimits()), LookupEnv: os.LookupEnv, Now: time.Now},

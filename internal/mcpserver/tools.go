@@ -125,9 +125,10 @@ func (s *server) addTools() {
 	add(s, "start_deployment", "Carry out a plan. Asks the developer for approval. Returns at once.",
 		func(ctx context.Context, in planIDInput) (started, error) {
 			id, err := e.StartDeployment(ctx, root, domain.PlanID(in.PlanID))
+			s.follow(id, err)
 			return started{id, poll + "finishes. At AWAITING_DECISION, ask the developer and use resolve_branch_move."}, err
 		})
-	add(s, "resolve_branch_move", "Continue a deployment that is AWAITING_DECISION because its branch got new commits. Publishing the approved build asks the developer for approval.",
+	add(s, "resolve_branch_move", "Continue a deployment that is AWAITING_DECISION because its branch got new commits. Publishing the approved build asks the developer for approval. After rebuild, this deployment ends as CANCELLED: call create_deployment_plan again, and the developer approves the new plan.",
 		func(ctx context.Context, in decisionInput) (domain.DeploymentStatus, error) {
 			switch d := engine.BranchDecision(in.Decision); d {
 			case engine.Rebuild, engine.PublishApproved, engine.CancelDeployment:
@@ -153,13 +154,21 @@ func (s *server) addTools() {
 	add(s, "rollback_deployment", "Restore an earlier release without building it again. Asks the developer for approval. Returns at once.",
 		func(ctx context.Context, in rollbackInput) (started, error) {
 			id, err := e.Rollback(ctx, root, domain.ReleaseID(in.ReleaseID))
+			s.follow(id, err)
 			return started{id, poll + "finishes."}, err
 		})
 	add(s, "destroy_project_resources", "Permanently delete everything that getSpin created in the cloud for this project. Use it only when the developer asks for exactly this. They must type the project name to approve.",
 		func(ctx context.Context, _ noInput) (started, error) {
 			id, err := e.Destroy(ctx, root)
+			s.follow(id, err)
 			return started{id, poll + "finishes."}, err
 		})
+}
+
+func (s *server) follow(id domain.DeploymentID, err error) {
+	if err == nil && s.Started != nil {
+		s.Started(id)
+	}
 }
 
 const (

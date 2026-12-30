@@ -2,7 +2,7 @@
 
 From code to cloud, in one conversation. getSpin builds an application in a sandbox on your machine and deploys it to your own cloud account.
 
-**Status:** Early development. `getspin setup`, `getspin doctor`, `getspin init` and project analysis work. Building a commit in the sandbox and checking and storing the result work, but no command uses them yet. `getspin deploy` checks your local changes against the deployment branch, and can open and merge a pull request for them on GitHub, then stops. Nothing can be deployed; the other commands run only as a simulation. The [Claude Code plugin](plugins/claude-code/README.md) and its MCP server work with the same limits.
+**Status:** Early development. `getspin setup`, `getspin doctor`, `getspin init` and project analysis work. `getspin deploy` checks your local changes against the deployment branch, can open and merge a pull request for them on GitHub, builds the newest commit in the sandbox, shows a plan, and after your approval creates the AWS resources and publishes the site. `rollback`, `destroy`, `unlock` and `state` also work on real resources, which can cost money. The [Claude Code plugin](plugins/claude-code/README.md) and its MCP server offer the same, except `unlock` and `state`.
 
 - [Requirements](getspin-product-scope-requirements.md), including the two-person work split
 - [Architecture](docs/architecture.md) and coding rules
@@ -17,7 +17,9 @@ getspin dashboard          # start it, or show the link again
 getspin dashboard stop
 ```
 
-It uses port 7746, or the next free one. It runs in the background and stops by itself after an hour without visitors. To never start it automatically, set `GETSPIN_DASHBOARD=off`.
+It uses port 7746, or the next free one. It runs in the background and stops by itself after an hour without visitors. When a plan waits for approval, you can review it there. On a Mac, you can also approve it, with Touch ID or your password.
+
+To never start it automatically, set `GETSPIN_DASHBOARD=off`.
 
 ## Develop
 
@@ -28,13 +30,15 @@ make build     # creates bin/getspin
 make check     # format, vet, static analysis, and tests with the race detector
 ```
 
-To try unfinished commands without Git or AWS, set `GETSPIN_SIMULATE` to `success`, `release`, `local-changes`, `branch-moved` or `verification-fails`:
+To try the commands without Git or AWS, set `GETSPIN_SIMULATE` to `success`, `release`, `local-changes`, `branch-moved` or `verification-fails`:
 
 ```bash
 GETSPIN_SIMULATE=local-changes bin/getspin deploy
 ```
 
-Simulated runs always say so. They are recorded in `~/.getspin-simulation`, apart from real deployments, so that the dashboard can show them. Without the variable, unfinished commands fail.
+Simulated runs always say so. They are recorded in `~/.getspin-simulation`, apart from real deployments, so that the dashboard can show them. Without the variable, commands use your real AWS account.
+
+To work on the dashboard page, run `make dashboard-preview` and open http://127.0.0.1:7750. It shows every state of the page with invented data, and reloads when a file in `internal/dashboard/page` is saved.
 
 ## Exit codes
 

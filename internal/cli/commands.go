@@ -218,14 +218,14 @@ func (r *runner) approveCommand() *cobra.Command {
 					NextStep: fmt.Sprintf("Run getspin approve %s in a terminal.", request.RequestID),
 				}
 			}
-			agreed, err := s.askDeveloper(ctx, request)
+			agreed, method, err := s.askDeveloper(ctx, request)
 			if err != nil {
 				return result{}, err
 			}
 			if !agreed {
 				return result{}, cancelled{"Not approved."}
 			}
-			approval, err := s.approvals.Approve(ctx, s.root, request.RequestID, domain.ApprovedInTerminal)
+			approval, err := s.approvals.Approve(ctx, s.root, request.RequestID, method)
 			return result{data: approval, text: fmt.Sprintf("Approved until %s. Run the original action again.", present.Time(approval.ExpiresAt))}, err
 		})
 }
@@ -267,9 +267,11 @@ func (r *runner) mcpCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		// The client can close while a deployment runs.
+		defer s.finish(cmd.Context())
 		return mcpserver.Serve(cmd.Context(), mcpserver.Options{
 			Version: r.env.Version, Engine: s.engine, Approvals: s.approvals, Root: s.root, Simulated: r.env.Simulated, PluginAPI: pluginAPI,
-			Dashboard: r.dashboardForAgent(),
+			Dashboard: r.dashboardForAgent(), Started: s.followed.add, Answers: s.Answers,
 		}, r.env.Stdin, writeCloser{r.env.Stdout})
 	}}
 	start.Flags().IntVar(&pluginAPI, "plugin-api", 0, "version that the Claude Code plugin needs")

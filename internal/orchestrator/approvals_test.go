@@ -228,3 +228,60 @@ func TestUnknownRequest(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestPullRequestApprovedInAnotherProcess(t *testing.T) {
+	store, c, root := newStore(t), newClock(), projectRoot(t)
+	agent, terminal := newApprovals(store, c), newApprovals(store, c)
+	subject := domain.MergePullRequestSubject{Repository: "github.com/acme/shop", Number: 3, DeploymentBranch: "main", HeadSHA: domain.CommitSHA(strings.Repeat("a", 40)), Method: domain.MergeSquash}
+	request := pending(t, agent.Use(root, subject))
+	if _, err := terminal.Request(context.Background(), root, request.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := terminal.Approve(context.Background(), root, request.RequestID, domain.ApprovedInTerminal); err != nil {
+		t.Fatal(err)
+	}
+	other := subject
+	other.Number = 4
+	pending(t, agent.Use(root, other))
+	if err := agent.Use(root, subject); err != nil {
+		t.Errorf("after the approval: %v", err)
+	}
+	pending(t, agent.Use(root, subject)) // Only once.
+
+	// Without a configuration, only this process knows the request.
+	empty := t.TempDir()
+	request = pending(t, agent.Use(empty, subject))
+	if _, err := agent.Approve(context.Background(), empty, request.RequestID, domain.ApprovedInTerminal); err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.Use(empty, subject); err != nil {
+		t.Errorf("without a configuration: %v", err)
+	}
+}
+
+func TestDashboardApprovesOnlyDeployments(t *testing.T) {
+	h := newHarness(t)
+	id, planID := h.plan()
+	_, err := h.e.StartDeployment(context.Background(), h.root, planID)
+	h.approve(err, domain.ApprovedOnDashboard)
+	if _, err := h.e.StartDeployment(context.Background(), h.root, planID); err != nil {
+		t.Fatal(err)
+	}
+	h.e.Wait()
+	if s := h.status(id); s.State != domain.StateSucceeded {
+		t.Fatalf("ended as %s: %+v", s.State, s.Failure)
+	}
+	p, err := h.e.open(h.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if d, err := p.Deployment(id); err != nil || d.ApprovalMethod != domain.ApprovedOnDashboard {
+		t.Errorf("recorded %q, %v", d.ApprovalMethod, err)
+	}
+	merge := domain.MergePullRequestSubject{Repository: "github.com/acme/shop", Number: 3, DeploymentBranch: "main", HeadSHA: domain.CommitSHA(strings.Repeat("a", 40)), Method: domain.MergeSquash}
+	h.approve(h.e.Approvals.Use(h.root, merge), domain.ApprovedOnDashboard)
+	if err := h.e.Approvals.Use(h.root, merge); !domain.HasCode(err, domain.CodeApprovalMethodNotAllowed) {
+		t.Errorf("merge: %v", err)
+	}
+}

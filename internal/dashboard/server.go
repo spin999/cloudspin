@@ -1,6 +1,6 @@
 // Package dashboard shows deployments on a page that only this computer can open. It
-// reads the saved records in a process of its own, and can change nothing but itself:
-// it has no way to approve, start or stop a deployment.
+// reads the saved records in a process of its own, and cannot start, stop or approve a
+// deployment. It only passes the developer's answer on to the process that waits for it.
 package dashboard
 
 import (
@@ -29,6 +29,7 @@ var page embed.FS
 
 const (
 	maxNonce      = 64
+	maxAnswer     = 4096
 	shutdownLimit = 3 * time.Second
 	// The page may load only its own files, and no other page may show it.
 	contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -63,6 +64,13 @@ func (s *server) handler() http.Handler {
 		d, err := s.records.details(q.Get("project"), domain.DeploymentID(q.Get("id")), after)
 		d.Now = time.Now()
 		return d, err
+	}))
+	mux.HandleFunc("POST /api/answer", s.private(func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in givenAnswer
+		if err := json.UnmarshalRead(http.MaxBytesReader(w, r.Body, maxAnswer), &in, json.RejectUnknownMembers(true)); err != nil {
+			return nil, domain.Errorf(domain.CodeInvalidInput, "The answer cannot be read.")
+		}
+		return struct{}{}, s.records.answer(r.Context(), in)
 	}))
 	mux.HandleFunc("POST /api/stop", s.private(func(http.ResponseWriter, *http.Request) (any, error) {
 		// Shutdown waits for this answer to be sent.
@@ -105,8 +113,11 @@ func (s *server) private(answer func(http.ResponseWriter, *http.Request) (any, e
 		data, err := answer(w, r)
 		if err != nil {
 			status := http.StatusInternalServerError
-			if domain.HasCode(err, domain.CodeNotFound) {
+			switch _, ok := domainError(err); {
+			case domain.HasCode(err, domain.CodeNotFound):
 				status = http.StatusNotFound
+			case ok && r.Method == http.MethodPost:
+				status = http.StatusConflict
 			}
 			writeJSON(w, status, map[string]string{"message": explain(err)})
 			return
