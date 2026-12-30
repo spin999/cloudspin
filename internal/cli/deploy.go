@@ -147,6 +147,7 @@ func (d *deployment) deployPlan(ctx context.Context, planID domain.PlanID) (stat
 // follow polls until the deployment finishes or reaches one of the given stages. An
 // unsuccessful outcome is returned as an error.
 func (s *session) follow(ctx context.Context, id domain.DeploymentID, until ...domain.State) (domain.DeploymentStatus, error) {
+	s.followed.add(id)
 	s.showDashboard(ctx)
 	var shown domain.State
 	for {
@@ -186,7 +187,7 @@ func outcomeError(status domain.DeploymentStatus) error {
 	case domain.StateNeedsAttention:
 		return &domain.Error{
 			Code: domain.CodeOutcomeUnknown, Message: cmp.Or(failure.Message, "The outcome of the deployment is unknown."),
-			NextStep: cmp.Or(failure.NextStep, "Check the site, then run getspin status."), Details: details,
+			NextStep: cmp.Or(failure.NextStep, "Check the site, then run getspin unlock to settle it."), Details: details,
 		}
 	}
 	message := cmp.Or(failure.Message, fmt.Sprintf("The deployment ended as %s.", status.State))

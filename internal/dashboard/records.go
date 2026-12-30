@@ -59,6 +59,10 @@ type deployment struct {
 	UpdatedAt      time.Time           `json:"updatedAt"`
 	// Interrupted means that no getSpin process is working on it any more.
 	Interrupted bool `json:"interrupted"`
+	// Unsettled means that nothing can be deployed until getspin unlock has checked it.
+	Unsettled bool `json:"unsettled"`
+	// PlanExpiresAt is set while the plan waits for approval.
+	PlanExpiresAt time.Time `json:"planExpiresAt,omitzero"`
 }
 
 type details struct {
@@ -212,15 +216,26 @@ func (r *records) fill(p *project, a at) error {
 	if err != nil {
 		return err
 	}
+	// A plan may wait for approval without a process, and a newer one can exist while an
+	// older plan is carried out.
+	working := slices.IndexFunc(saved, func(d state.Deployment) bool { return !d.State.Finished() && d.State != domain.StatePlanned })
 	for i, d := range saved {
-		// A plan may wait for approval without a process.
 		waits := d.State == domain.StatePlanned
-		works := held && i == 0 && (holder.DeploymentID == "" || holder.DeploymentID == d.ID)
+		works := held && i == working && (holder.DeploymentID == "" || holder.DeploymentID == d.ID)
+		interrupted := !d.State.Finished() && !waits && !works
+		var expires time.Time
+		if waits && d.PlanID != "" {
+			waiting, err := from.Plan(d.PlanID)
+			if err != nil && !domain.HasCode(err, domain.CodeNotFound) {
+				return err
+			}
+			expires = waiting.ExpiresAt
+		}
 		p.Deployments = append(p.Deployments, deployment{
 			ID: d.ID, Operation: d.Operation, State: d.State, Finished: d.State.Finished(), Branch: d.Branch, Repository: d.Repository,
 			CommitSHA: d.CommitSHA, ReleaseID: d.ReleaseID, ApprovalMethod: string(d.ApprovalMethod), PullRequestURL: d.PullRequestURL,
 			Failure: d.Failure, StartedAt: d.StartedAt, UpdatedAt: d.UpdatedAt,
-			Interrupted: !d.State.Finished() && !waits && !works,
+			Interrupted: interrupted, Unsettled: unsettled(d, interrupted), PlanExpiresAt: expires,
 		})
 	}
 	releases, err := from.Releases()
@@ -228,6 +243,15 @@ func (r *records) fill(p *project, a at) error {
 		p.Releases = append(p.Releases, release.Release)
 	}
 	return err
+}
+
+// unsettled follows the rule of the state package: getSpin refuses to deploy when it
+// stopped while it was changing the site.
+func unsettled(d state.Deployment, interrupted bool) bool {
+	if d.State == domain.StateNeedsAttention {
+		return !d.Settled
+	}
+	return interrupted && slices.Contains([]domain.State{domain.StateProvisioning, domain.StatePublishing, domain.StateVerifying}, d.State)
 }
 
 // details returns one deployment, with the log lines after the given one.

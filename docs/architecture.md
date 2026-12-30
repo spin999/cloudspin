@@ -8,7 +8,7 @@ cmd/getspin          starts the program
    ├── cli           commands, questions, text and JSON output
    │      └── mcpserver     the same operations as tools for an AI agent
    ├── bootstrap     chooses the implementation behind each contract
-   │      └── analyzer, approval, build, sandbox, artifact, pullrequest, simulation, source, and later AWS and state
+   │      └── analyzer, approval, build, sandbox, artifact, pullrequest, simulation, source, state, awscloud, infrastructure, planner and orchestrator
    │
    └── engine        what an interface can ask for, and what the engine needs
           │
@@ -22,7 +22,7 @@ cmd/getspin          starts the program
 | `domain` | Configuration, artifact, plan, approval, lifecycle and error rules | Both |
 | `engine` | Interfaces and inputs shared by the CLI, MCP server and engine | Both |
 | `simulation` | In-memory engine that uses the real rules, plus samples | Both |
-| `bootstrap` | The only place that knows what is real, unfinished or simulated | Both |
+| `bootstrap` | The only place that knows what is real or simulated | Both |
 | `cli`, `terminal`, `doctor` | The `getspin` command | A |
 | `dashboard` | The local page. Reads `state` in a process of its own | A |
 | `mcpserver` | Tools for an AI agent, and approval through its client | A |
@@ -34,13 +34,18 @@ cmd/getspin          starts the program
 | `source` | Finds the commit to deploy, and local work that is not on the branch | A |
 | `pullrequest` | Commits, pushes, opens and merges what the developer approved, through `git` and `gh` | A |
 | `git` | Runs Git commands in the developer's repository | A |
-| `approval` | Approvals kept in memory while getSpin runs, until B5 saves them | Both |
+| `approval` | Approvals of pull requests, kept in memory while getSpin runs. `orchestrator` saves all others | Both |
 | `secrets` | Recognizes secrets in text | A |
 | `analyzer`, `config`, `workspace` | Reading a project and `getspin.yaml` | A |
 | `command` | Running other programs without a shell | A |
-| `state` | Records, approvals, plans and the lock on this machine. Not connected to the CLI yet | B |
+| `state` | Records, approvals, plans and the lock on this machine. | B |
+| `awscloud` | Everything that is specific to AWS | B |
+| `infrastructure` | Runs OpenTofu | B |
+| `planner` | Turns the facts about a build into a plan with a cost estimate | B |
+| `publish`, `verify` | Switch the live release, and check that the site serves it | B |
+| `orchestrator` | Carries out deployments, rollbacks and deletions, and recovers interrupted ones | B |
 
-Planned: `awscloud`, `infrastructure`, `planner` and `orchestrator` (B). Provider-specific code stays inside `awscloud`.
+Provider-specific code stays inside `awscloud`.
 
 ## Rules
 

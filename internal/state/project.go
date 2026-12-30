@@ -88,6 +88,10 @@ func (p *Project) prepare(root string) error {
 		return err
 	}
 	err := filepath.WalkDir(p.dir, func(path string, entry fs.DirEntry, err error) error {
+		// A build in another process replaces files while this looks at them.
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return stateError("cannot read "+path, err)
 		}
@@ -97,7 +101,10 @@ func (p *Project) prepare(root string) error {
 		if path == filepath.Join(p.TofuDir(), "work") && entry.IsDir() {
 			return fs.SkipDir
 		}
-		return checkPrivate(path)
+		if err := checkPrivate(path); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return err

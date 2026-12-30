@@ -116,6 +116,7 @@ type session struct {
 	interactive bool
 	// autoDashboard is true until the dashboard was started, or if it should not be.
 	autoDashboard bool
+	followed      followed
 }
 
 func (s *session) info(text string) { fmt.Fprintln(s.Stderr, text) }
@@ -129,9 +130,7 @@ func (r *runner) execute(ctx context.Context, action func(context.Context, *sess
 	if err != nil {
 		return err
 	}
-	if background, ok := s.engine.(interface{ Wait() }); ok {
-		defer background.Wait()
-	}
+	defer s.finish(ctx)
 	out, err := action(ctx, s)
 	if err != nil {
 		return err

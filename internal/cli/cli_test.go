@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -586,5 +587,60 @@ func TestBackgroundWorkFinishesBeforeExit(t *testing.T) {
 	}}, "history").wantCode(0)
 	if !waited {
 		t.Error("the command exited without waiting for background work")
+	}
+}
+
+// undecided is an engine whose deployment waits for a decision in the background.
+type undecided struct {
+	engine.Engine
+	decided chan struct{}
+}
+
+func (u undecided) Wait() { <-u.decided }
+
+func (undecided) DeploymentStatus(_ context.Context, _ string, id domain.DeploymentID) (domain.DeploymentStatus, error) {
+	return domain.DeploymentStatus{DeploymentID: id, Operation: domain.OperationDeploy, State: domain.StateAwaitingDecision}, nil
+}
+
+func (u undecided) Rollback(context.Context, string, domain.ReleaseID) (domain.DeploymentID, error) {
+	return "dep_12345678", nil
+}
+
+func (u undecided) ResolveBranchMove(_ context.Context, _ string, id domain.DeploymentID, d engine.BranchDecision) (domain.DeploymentStatus, error) {
+	if d == engine.CancelDeployment {
+		close(u.decided)
+	}
+	return domain.DeploymentStatus{DeploymentID: id, State: domain.StateCancelled}, nil
+}
+
+func TestNothingWaitsForADecisionAfterTheCommandWasStopped(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	u := undecided{decided: make(chan struct{})}
+	run(t, setup{simulate: "success", ctx: ctx, change: func(env *cli.Environment) {
+		env.Connect = func() (engine.Engine, engine.ApprovalAuthority, error) {
+			e, approvals, err := bootstrap.New(bootstrap.Options{Scenario: "success"})
+			u.Engine = e
+			return u, approvals, err
+		}
+		env.Wait = func(ctx context.Context, _ time.Duration) error { cancel(); return ctx.Err() }
+	}}, "rollback").wantCode(domain.ExitCancelled).wantErr("finishes the running deployment.*getspin unlock")
+	select {
+	case <-u.decided:
+	default:
+		t.Error("the deployment still waits for a decision")
+	}
+}
+
+func TestServerWaitsForWorkThatIsStillRunning(t *testing.T) {
+	waited := false
+	run(t, setup{simulate: "success", change: func(env *cli.Environment) {
+		env.Stdin = io.NopCloser(strings.NewReader(""))
+		env.Connect = func() (engine.Engine, engine.ApprovalAuthority, error) {
+			e, approvals, err := bootstrap.New(bootstrap.Options{Scenario: "success"})
+			return waiting{e, &waited}, approvals, err
+		}
+	}}, "mcp", "start").wantCode(0)
+	if !waited {
+		t.Error("the server ended without waiting for background work")
 	}
 }

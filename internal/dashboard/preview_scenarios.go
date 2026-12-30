@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"getspin/internal/domain"
+	"getspin/internal/state"
 )
 
 // scenario is one situation that the preview can show. Its data is invented.
@@ -158,8 +159,9 @@ func scenarios() []scenario {
 		}}}, domain.StateFailed)).with(failed(domain.CodeBuildFailed, "The build command failed.", "Fix the error in the log, push the fix, then run getspin deploy again.")).with(func(r *run) { r.approval = "" })},
 		{Group: problem, ID: "aws-failed", Name: "Infrastructure failed", run: deploy(endsIn([]step{checking, building, planned, approved, provisioning}, domain.StateFailed)).with(creates).with(failed(domain.CodeProvisioningFailed, "AWS refused to create the distribution.", "Give your AWS user the permission cloudfront:CreateDistribution, then run getspin deploy again."))},
 		{Group: problem, ID: "reverted", Name: "Check failed, previous release restored", previous: true, run: deploy(endsIn(newRelease, domain.StateReverted, "The previous release is live again.")).with(failed(domain.CodeVerificationFailed, "The new release did not answer correctly, so the previous one was restored.", "Check the log of the Verify stage, then deploy a fix."))},
-		{Group: problem, ID: "needs-attention", Name: "Outcome unknown", previous: true, run: deploy(endsIn([]step{checking, building, planned, approved, uploading, publishing}, domain.StateNeedsAttention)).with(failed(domain.CodeOutcomeUnknown, "The connection was lost while publishing, so it is not known which release is live.", "Run getspin status to check AWS."))},
-		{Group: problem, ID: "interrupted", Name: "getSpin was closed halfway", previous: true, run: deploy(upTo(newRelease, domain.StateUploading)).with(func(r *run) { r.interrupted = true })},
+		{Group: problem, ID: "needs-attention", Name: "Outcome unknown", previous: true, run: deploy(endsIn([]step{checking, building, planned, approved, uploading, publishing}, domain.StateNeedsAttention)).with(failed(domain.CodeOutcomeUnknown, "The connection was lost while publishing, so it is not known which release is live.", "Run getspin unlock to settle it, then try again."))},
+		{Group: problem, ID: "interrupted", Name: "Closed before the site changed", previous: true, run: deploy(upTo(newRelease, domain.StateUploading)).with(func(r *run) { r.interrupted = true })},
+		{Group: problem, ID: "interrupted-publishing", Name: "Closed while publishing", previous: true, run: deploy(upTo(newRelease, domain.StatePublishing)).with(func(r *run) { r.interrupted = true })},
 
 		{Group: several, ID: "projects", Name: "Two deploy, one needs approval", previous: true, run: deploy(endsIn(newRelease, domain.StateSucceeded)).with(plays), others: []scenario{
 			beside("docs", "dep_d2kq8vn5xw3rj7mt", deploy(upTo(newRelease, domain.StateBuilding))),
@@ -289,10 +291,24 @@ func (s scenario) deployment(r run, loaded, now time.Time) deployment {
 	if last.State == domain.StateSucceeded && r.operation == domain.OperationDeploy {
 		d.ReleaseID = release(r.id)
 	}
+	d.Unsettled = unsettled(state.Deployment{State: last.State}, r.interrupted)
+	if last.State == domain.StatePlanned {
+		d.PlanExpiresAt = r.planExpires(last.EnteredAt, loaded)
+	}
+	if r.operation == domain.OperationDestroy { // It has no source.
+		d.Branch, d.Repository, d.CommitSHA = "", "", ""
+	}
 	if last.State.Finished() && r.failure != nil {
 		d.Failure = &domain.Failure{Stage: r.steps[len(r.steps)-2].state, Error: r.failure.Payload()}
 	}
 	return d
+}
+
+func (r run) planExpires(planned, loaded time.Time) time.Time {
+	if r.planExpired {
+		return loaded.Add(-time.Minute)
+	}
+	return planned.Add(domain.ApprovalLifetime)
 }
 
 func (s scenario) projects(loaded, now time.Time) []project {
@@ -370,10 +386,7 @@ func (s scenario) details(project string, id domain.DeploymentID, after int64, l
 	}
 	for _, reached := range stages {
 		if reached.State == domain.StatePlanned {
-			d.Plan = &plan{Subject: r.subject, Resources: r.resources, Warnings: r.warnings, FileCount: 14, TotalSize: "241 KB", ExpiresAt: reached.EnteredAt.Add(time.Hour)}
-			if r.planExpired {
-				d.Plan.ExpiresAt = loaded.Add(-time.Minute)
-			}
+			d.Plan = &plan{Subject: r.subject, Resources: r.resources, Warnings: r.warnings, FileCount: 14, TotalSize: "241 KB", ExpiresAt: r.planExpires(reached.EnteredAt, loaded)}
 		}
 	}
 	return d, nil

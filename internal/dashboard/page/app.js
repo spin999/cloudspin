@@ -58,6 +58,7 @@ const OUTCOME = {
 };
 // The developer's time, which says nothing about how fast getSpin works.
 const WAITING = ["PLANNED", "AWAITING_DECISION"];
+const UNLOCK = "Run getspin unlock in the project. It checks AWS and settles this deployment, and until then nothing else can be deployed.";
 const BAD = ["FAILED", "REVERTED", "NEEDS_ATTENTION"];
 
 const view = { name: sessionStorage.getItem(VIEW), page: "message", title: "", project: sessionStorage.getItem(PROJECT), deployment: null, pinned: false, after: 0, stages: [], earlier: [], plan: null, logStage: null, following: true, skew: 0, data: null, key: readKey() };
@@ -152,9 +153,11 @@ function choose(deployment) {
   $("log").replaceChildren();
 }
 
-const planExpired = (d) => d.state === "PLANNED" && view.plan && ms(view.plan.expiresAt) < now();
+const planExpired = (d) => d.state === "PLANNED" && Boolean(d.planExpiresAt) && ms(d.planExpiresAt) < now();
 const isRunning = (d) => !d.finished && !d.interrupted && !planExpired(d);
-const isBusy = (project) => project.deployments.length > 0 && !project.deployments[0].finished && !project.deployments[0].interrupted;
+const isBusy = (project) => project.deployments.length > 0 && isRunning(project.deployments[0]);
+// sourceOf is empty for the deletion of resources, which has no source.
+const sourceOf = (d) => (d.commitSha ? `${short(d.commitSha)} on ${d.branch}` : "");
 const endOf = (d) => (isRunning(d) ? now() : ms(d.updatedAt));
 
 // workAfter returns the working time after each stage, up to the last one that was reached.
@@ -224,9 +227,10 @@ function drawNotice(d) {
   if (d.failure) {
     title = d.failure.error.message;
     text = d.failure.error.nextStep || "";
+    if (d.unsettled && !text.includes("unlock")) text = `${text} ${UNLOCK}`.trim();
   } else if (d.interrupted) {
-    title = "getSpin stopped before this deployment finished.";
-    text = "Run getspin status in the project to see what is live, then deploy again.";
+    title = d.unsettled ? "getSpin stopped while it was changing the site." : "getSpin stopped before it changed the site.";
+    text = d.unsettled ? UNLOCK : "Run getspin deploy again.";
   } else if (planExpired(d)) {
     [title, text, bad] = ["This plan was not approved in time.", "Run getspin deploy again to make a new one.", false];
   } else if (d.state === "PLANNED") {
@@ -256,7 +260,7 @@ function drawSide(project, d) {
   put($("changes"), changes.map(([name, action]) => row({ create: "+", update: "~", replace: "↻", delete: "−", warning: "!" }[action] || "·", name, action)));
 
   put($("releases"), project.releases.length ? project.releases.slice(0, 5).map((r) => {
-    const item = row("↑", `${short(r.commitSha)} on ${r.branch}`, moment(r.publishedAt) + (r.rolledBack ? ", rolled back" : ""));
+    const item = row("↑", `${short(r.commitSha)} on ${r.branch}`, moment(r.publishedAt) + (r.rolledBack ? ", rolled back" : "") + (r.retained ? "" : ", files removed"));
     if (r.live) item.append(el("span", "live", "Live"));
     return item;
   }) : [el("li", "none", "Nothing is live yet.")]);
@@ -271,7 +275,7 @@ function row(sign, name, note) {
   return item;
 }
 
-const outcomeOf = (d) => OUTCOME[d.state] || (d.interrupted ? ["Interrupted", "bad"] : d.state === "PLANNED" ? ["Not approved yet", "wait"] : d.state === "AWAITING_DECISION" ? ["Needs your decision", "wait"] : ["Running", "busy"]);
+const outcomeOf = (d) => OUTCOME[d.state] || (d.interrupted ? ["Interrupted", "bad"] : planExpired(d) ? ["Plan expired", ""] : d.state === "PLANNED" ? ["Not approved yet", "wait"] : d.state === "AWAITING_DECISION" ? ["Needs your decision", "wait"] : ["Running", "busy"]);
 const titleOf = (d) => ({ deploy: "Deploy", rollback: "Roll back", destroy: "Delete resources" })[d.operation];
 
 const resultOf = (d) => (d.operation === "deploy" ? outcomeOf(d)[0] : `${titleOf(d)}: ${outcomeOf(d)[0].toLowerCase()}`);
@@ -282,7 +286,7 @@ function standingOf(project) {
   const d = project.deployments[0];
   if (!d) return { text: "No deployments yet", mark: "", rank: 3 };
   const mark = outcomeOf(d)[1];
-  const rank = d.state === "NEEDS_ATTENTION" ? 0 : { wait: 0, busy: 1, bad: 2 }[mark] ?? 3;
+  const rank = d.unsettled ? 0 : { wait: 0, busy: 1, bad: 2 }[mark] ?? 3;
   return { text: resultOf(d), mark, rank };
 }
 
@@ -365,7 +369,7 @@ function drawRecent(project, d) {
     pick.type = "button";
     pick.dataset.id = item.id;
     if (item.id === d.id) pick.setAttribute("aria-current", "true");
-    pick.append(el("strong", "", resultOf(item)), el("span", "", `${short(item.commitSha)} on ${item.branch}`),
+    pick.append(el("strong", "", resultOf(item)), el("span", "", sourceOf(item)),
       el("small", "", moment(item.startedAt)), el("small", "", item.finished ? duration(ms(item.updatedAt) - ms(item.startedAt)) : ""));
     const place = el("li");
     place.append(pick);
@@ -385,7 +389,7 @@ function drawHistory(project, d) {
     const [text, mark] = outcomeOf(item);
     const outcome = el("td");
     outcome.append(el("span", `mark ${mark}`, text));
-    row.append(first, outcome, el("td", "", `${short(item.commitSha)} on ${item.branch}`), el("td", "", moment(item.startedAt)),
+    row.append(first, outcome, el("td", "", sourceOf(item)), el("td", "", moment(item.startedAt)),
       el("td", "", item.finished ? duration(ms(item.updatedAt) - ms(item.startedAt)) : ""));
     return row;
   }));
@@ -443,7 +447,7 @@ function draw() {
   if (planExpired(d)) title = `The plan for ${project.name} expired`;
   if ($("headline").textContent !== title) $("headline").textContent = title;
   arrange("board", title);
-  $("facts").textContent = `Commit ${short(d.commitSha)} on ${d.branch}, started ${inSentence(moment(d.startedAt))}`;
+  $("facts").textContent = `${sourceOf(d) ? `Commit ${sourceOf(d)}, started` : "Started"} ${inSentence(moment(d.startedAt))}`;
   $("latest").hidden = d.id === project.deployments[0].id;
   drawNotice(d);
   drawSide(project, d);

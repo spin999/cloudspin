@@ -367,3 +367,13 @@ func TestGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestReportsWhatWasStarted(t *testing.T) {
+	var started []domain.DeploymentID
+	dev := &developer{answer: yes}
+	c := connect(t, "2025-11-25", dev, func(o *mcpserver.Options) { o.Started = func(id domain.DeploymentID) { started = append(started, id) } })
+	c.ok("start_deployment", c.plan())
+	if len(started) != 1 {
+		t.Errorf("got %v, want the deployment that was approved, once", started)
+	}
+}

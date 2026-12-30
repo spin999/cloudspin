@@ -343,3 +343,58 @@ func TestComparesOnlyWithEarlierSuccesses(t *testing.T) {
 		t.Errorf("got %+v, want only the first deployment", earlier)
 	}
 }
+
+func TestSaysWhatADeploymentWithoutAProcessNeeds(t *testing.T) {
+	store := newStore(t)
+	p, err := store.Open(state.Key{AccountID: "123456789012", Project: "shop", Environment: domain.EnvironmentProduction})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock, err := p.Lock(state.Holder{PID: os.Getpid(), Purpose: state.PurposeDeploy, StartedAt: time.Now()})
+	must(err)
+	start := time.Now().Add(-time.Hour)
+	create := func(id domain.DeploymentID, after time.Duration, states ...domain.State) {
+		t.Helper()
+		at := start.Add(after)
+		must(lock.CreateDeployment(state.Deployment{ID: id, Operation: domain.OperationDeploy, State: domain.StateCheckingSource, StartedAt: at}))
+		for _, next := range states {
+			must(lock.Advance(id, next, at))
+		}
+	}
+	// The older plan is carried out while a newer one waits.
+	create("dep_11111111", 0, domain.StateBuilding, domain.StatePlanned, domain.StateApproved, domain.StateUploading)
+	create("dep_22222222", time.Minute, domain.StateBuilding, domain.StatePlanned)
+	r := &records{sources: []Source{{Store: store}}, open: map[string]opened{}}
+	defer r.close()
+	look := func() (newer, older deployment) {
+		t.Helper()
+		all, err := r.overview()
+		must(err)
+		if len(all) != 1 || all[0].Problem != "" || len(all[0].Deployments) != 2 {
+			t.Fatalf("got %+v", all)
+		}
+		return all[0].Deployments[0], all[0].Deployments[1]
+	}
+	if newer, older := look(); newer.Interrupted || older.Interrupted || older.Unsettled {
+		t.Errorf("while it runs: %+v, %+v", newer, older)
+	}
+	must(lock.Release())
+	if newer, older := look(); newer.Interrupted || !older.Interrupted || older.Unsettled {
+		t.Errorf("stopped before the site changed: %+v, %+v", newer, older)
+	}
+	if lock, err = p.Lock(state.Holder{PID: os.Getpid(), Purpose: state.PurposeDeploy, StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	must(lock.Advance("dep_11111111", domain.StatePublishing, time.Now()))
+	must(lock.Release())
+	if _, older := look(); !older.Interrupted || !older.Unsettled {
+		t.Errorf("stopped while publishing: %+v", older)
+	}
+}

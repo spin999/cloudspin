@@ -267,9 +267,11 @@ func (r *runner) mcpCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		// The client can close while a deployment runs.
+		defer s.finish(cmd.Context())
 		return mcpserver.Serve(cmd.Context(), mcpserver.Options{
 			Version: r.env.Version, Engine: s.engine, Approvals: s.approvals, Root: s.root, Simulated: r.env.Simulated, PluginAPI: pluginAPI,
-			Dashboard: r.dashboardForAgent(),
+			Dashboard: r.dashboardForAgent(), Started: s.followed.add,
 		}, r.env.Stdin, writeCloser{r.env.Stdout})
 	}}
 	start.Flags().IntVar(&pluginAPI, "plugin-api", 0, "version that the Claude Code plugin needs")

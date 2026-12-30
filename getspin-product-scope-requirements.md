@@ -219,7 +219,7 @@ A deployment started from Claude has no terminal to show a code in. Without conf
 
 1. `dashboard` becomes an approval method in the shared contract (S4), and the state records accept it. An older getSpin must refuse such a record clearly.
 2. The approval checks of B5 accept it for the same plans as the terminal.
-3. How the answer reaches the waiting process. The branch `b5-b9-deploy` saves approval requests and approvals in the project records, so there are two ways:
+3. How the answer reaches the waiting process. getSpin saves the requests and approvals of deployments in the project records, so there are two ways:
    - The waiting process checks the records for an approval while it asks. Simple, but the proof must then be checked before the approval is saved.
    - A private local socket in the project's state folder passes the answer on, and only the waiting process saves it. More work, but one process stays in charge of the proof.
 4. Whether the first version is part of the MVP or follows it.
