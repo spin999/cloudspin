@@ -1,0 +1,8 @@
+{
+  "name": "getspin",
+  "version": "0.1.0",
+  "description": "Build in a local sandbox and deploy to your own AWS account. Every change needs your approval.",
+  "author": { "name": "getSpin" },
+  "homepage": "https://github.com/spin999/cloudspin",
+  "repository": "https://github.com/spin999/cloudspin"
+}

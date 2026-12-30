@@ -2,11 +2,22 @@
 
 From code to cloud, in one conversation. getSpin builds an application in a sandbox on your machine and deploys it to your own cloud account.
 
-**Status:** Early development. `getspin setup`, `getspin doctor`, `getspin init` and project analysis work. Building a commit in the sandbox and checking and storing the result work, but no command uses them yet. `getspin deploy` checks your local changes against the deployment branch, and can open and merge a pull request for them on GitHub, then stops. Nothing can be deployed; the other commands run only as a simulation.
+**Status:** Early development. `getspin setup`, `getspin doctor`, `getspin init` and project analysis work. Building a commit in the sandbox and checking and storing the result work, but no command uses them yet. `getspin deploy` checks your local changes against the deployment branch, and can open and merge a pull request for them on GitHub, then stops. Nothing can be deployed; the other commands run only as a simulation. The [Claude Code plugin](plugins/claude-code/README.md) and its MCP server work with the same limits.
 
 - [Requirements](getspin-product-scope-requirements.md), including the two-person work split
 - [Architecture](docs/architecture.md) and coding rules
 - [Threat model](docs/threat-model.md)
+
+## Dashboard
+
+`getspin deploy` prints a link to a page that shows the stages, logs and past deployments. It can also be used on its own:
+
+```bash
+getspin dashboard          # start it, or show the link again
+getspin dashboard stop
+```
+
+It uses port 7746, or the next free one. It runs in the background and stops by itself after an hour without visitors. To never start it automatically, set `GETSPIN_DASHBOARD=off`.
 
 ## Develop
 
@@ -23,7 +34,7 @@ To try unfinished commands without Git or AWS, set `GETSPIN_SIMULATE` to `succes
 GETSPIN_SIMULATE=local-changes bin/getspin deploy
 ```
 
-Simulated runs always say so. Without the variable, unfinished commands fail.
+Simulated runs always say so. They are recorded in `~/.getspin-simulation`, apart from real deployments, so that the dashboard can show them. Without the variable, unfinished commands fail.
 
 ## Exit codes
 

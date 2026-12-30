@@ -6,6 +6,7 @@ getSpin is one Go program. Business rules sit in the middle and know nothing abo
 cmd/getspin          starts the program
    │
    ├── cli           commands, questions, text and JSON output
+   │      └── mcpserver     the same operations as tools for an AI agent
    ├── bootstrap     chooses the implementation behind each contract
    │      └── analyzer, approval, build, sandbox, artifact, pullrequest, simulation, source, and later AWS and state
    │
@@ -23,6 +24,9 @@ cmd/getspin          starts the program
 | `simulation` | In-memory engine that uses the real rules, plus samples | Both |
 | `bootstrap` | The only place that knows what is real, unfinished or simulated | Both |
 | `cli`, `terminal`, `doctor` | The `getspin` command | A |
+| `dashboard` | The local page. Reads `state` in a process of its own | A |
+| `mcpserver` | Tools for an AI agent, and approval through its client | A |
+| `present` | Plans and approval requests in words, for the terminal and the MCP client | A |
 | `setup` | Proposes how to get a container runtime | A |
 | `sandbox` | Builds a commit in a disposable container | A |
 | `artifact` | Checks build output, and stores it with checksums | A |
@@ -36,7 +40,7 @@ cmd/getspin          starts the program
 | `command` | Running other programs without a shell | A |
 | `state` | Records, approvals, plans and the lock on this machine. Not connected to the CLI yet | B |
 
-Planned: `mcpserver` (A); `awscloud`, `infrastructure`, `planner` and `orchestrator` (B). Provider-specific code stays inside `awscloud`.
+Planned: `awscloud`, `infrastructure`, `planner` and `orchestrator` (B). Provider-specific code stays inside `awscloud`.
 
 ## Rules
 
@@ -55,4 +59,4 @@ Planned: `mcpserver` (A); `awscloud`, `infrastructure`, `planner` and `orchestra
 - An empty value means "none". JSON output omits it, and lists are never null.
 - Validation returns every problem at once, each with its path.
 - Hashes cover the RFC 8785 canonical JSON of a value. Changing a field in `domain` changes the samples, and a test then asks for `make samples`.
-- Few dependencies: Cobra, a YAML parser and `golang.org/x/term`. Add one only when writing it ourselves would be worse.
+- Few dependencies: Cobra, a YAML parser, the official MCP SDK and `golang.org/x/term`. Add one only when writing it ourselves would be worse.

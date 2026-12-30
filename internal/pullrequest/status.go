@@ -3,6 +3,7 @@ package pullrequest
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"getspin/internal/domain"
 )
@@ -96,13 +97,14 @@ func (s *Service) status(ctx context.Context, hub github, number int) (domain.Pu
 		Number: found.Number, URL: found.URL, SourceBranch: found.HeadRefName, DeploymentBranch: found.BaseRefName,
 		HeadSHA: found.HeadRefOid, Mergeability: domain.MergeUnknown, MergeMethods: []domain.MergeMethod{},
 	}
-	for _, m := range []struct {
-		allowed bool
-		method  domain.MergeMethod
-	}{{repo.MergeCommitAllowed, domain.MergeCommit}, {repo.SquashMergeAllowed, domain.MergeSquash}, {repo.RebaseMergeAllowed, domain.MergeRebase}} {
-		if m.allowed {
-			pr.MergeMethods = append(pr.MergeMethods, m.method)
-		}
+	if repo.MergeCommitAllowed {
+		pr.MergeMethods = append(pr.MergeMethods, domain.MergeCommit)
+	}
+	if repo.SquashMergeAllowed {
+		pr.MergeMethods = append(pr.MergeMethods, domain.MergeSquash)
+	}
+	if repo.RebaseMergeAllowed {
+		pr.MergeMethods = append(pr.MergeMethods, domain.MergeRebase)
 	}
 	switch found.State {
 	case "MERGED":
@@ -161,22 +163,13 @@ func (r rollup) result() domain.Mergeability {
 	if r.Contexts.PageInfo.HasNextPage {
 		return outcome(r.State)
 	}
-	required := false
-	for _, c := range r.Contexts.Nodes {
-		required = required || c.IsRequired
-	}
+	anyRequired := slices.ContainsFunc(r.Contexts.Nodes, func(c check) bool { return c.IsRequired })
 	result := domain.MergeReady
 	for _, c := range r.Contexts.Nodes {
-		if required && !c.IsRequired {
+		if anyRequired && !c.IsRequired {
 			continue
 		}
-		state := c.State
-		if c.Type == "CheckRun" {
-			if state = c.Conclusion; c.Status != "COMPLETED" {
-				state = "PENDING"
-			}
-		}
-		switch outcome(state) {
+		switch outcome(c.currentState()) {
 		case domain.MergeChecksFailed:
 			return domain.MergeChecksFailed
 		case domain.MergeChecksPending:
@@ -184,6 +177,17 @@ func (r rollup) result() domain.Mergeability {
 		}
 	}
 	return result
+}
+
+func (c check) currentState() string {
+	switch {
+	case c.Type != "CheckRun":
+		return c.State
+	case c.Status != "COMPLETED":
+		return "PENDING"
+	default:
+		return c.Conclusion
+	}
 }
 
 func outcome(state string) domain.Mergeability {

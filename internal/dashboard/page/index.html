@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>getSpin</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<header class="top">
+  <p class="brand"><img src="icon.svg" alt="" width="26" height="26">getSpin</p>
+  <label class="picker" id="picker" hidden>Project <select id="project"></select></label>
+  <p class="link-state" id="connection" role="status"></p>
+</header>
+
+<main id="message" class="message" hidden>
+  <h1 id="message-title"></h1>
+  <p id="message-text"></p>
+  <pre id="message-command"></pre>
+</main>
+
+<main id="board" hidden>
+  <p class="simulation" id="simulation" hidden>Simulation. Nothing was built, uploaded or deployed.</p>
+  <section class="now" aria-labelledby="headline">
+    <div>
+      <h1 id="headline"></h1>
+      <p class="facts" id="facts"></p>
+    </div>
+    <p class="clock"><span id="elapsed"></span><button type="button" id="latest" hidden>Show the newest deployment</button></p>
+  </section>
+
+  <ol class="belt" id="belt" aria-label="Stages"></ol>
+  <div class="notice" id="notice" role="status" hidden><p id="notice-title"></p><p id="notice-text"></p></div>
+
+  <div class="columns">
+    <section class="log" aria-labelledby="log-title">
+      <div class="heading"><h2 id="log-title">Log</h2><button type="button" id="follow" hidden>Jump to the newest line</button></div>
+      <div class="lines" id="log" tabindex="0" role="log" aria-live="off" aria-labelledby="log-title"></div>
+    </section>
+    <div class="side">
+      <section aria-labelledby="details-title"><h2 id="details-title">Details</h2><dl id="details"></dl></section>
+      <section id="changes-section" aria-labelledby="changes-title" hidden><h2 id="changes-title">Infrastructure changes</h2><ul id="changes"></ul></section>
+      <section aria-labelledby="releases-title"><h2 id="releases-title">Releases</h2><ul id="releases"></ul></section>
+    </div>
+  </div>
+
+  <section class="history" aria-labelledby="history-title">
+    <h2 id="history-title">All deployments</h2>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Deployment</th><th scope="col">Outcome</th><th scope="col">Commit</th><th scope="col">Started</th><th scope="col">Took</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table></div>
+  </section>
+</main>
+</body>
+</html>

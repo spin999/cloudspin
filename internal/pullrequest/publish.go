@@ -51,7 +51,6 @@ func (p proposal) currentBranch(ctx context.Context) string {
 
 // commit commits only the chosen files. Anything else that is staged stays staged.
 func (p proposal) commit(ctx context.Context) (string, error) {
-	branch := p.subject.SourceBranch
 	dir, err := os.MkdirTemp("", "getspin-")
 	if err != nil {
 		return "", err
@@ -61,20 +60,10 @@ func (p proposal) commit(ctx context.Context) (string, error) {
 	if err := os.WriteFile(message, []byte(p.subject.CommitMessage+"\n"), 0o600); err != nil {
 		return "", err
 	}
-	// Paths are exact, even when a name contains characters that Git treats as a pattern.
-	const exact = ":(top,literal)"
-	unchanged := "Your changes are still there, on branch " + branch + ". "
-	if len(p.untracked) > 0 {
-		// Git commits a path directly only if it knows about it.
-		if out, err := p.repo.Report(ctx, zeroSeparated(exact, p.untracked), "add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
-			p.forget(ctx)
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			return "", failed(domain.CodeInvalidInput, "The new files could not be added.", unchanged+"See what Git reported.", out, err)
-		}
+	if err := p.addUntracked(ctx); err != nil {
+		return "", err
 	}
-	out, err := p.repo.Report(ctx, zeroSeparated(exact, p.subject.Files), "commit", "--quiet", "--only", "--file="+message, "--pathspec-from-file=-", "--pathspec-file-nul")
+	out, err := p.repo.Report(ctx, zeroSeparated(exactPath, p.subject.Files), "commit", "--quiet", "--only", "--file="+message, "--pathspec-from-file=-", "--pathspec-file-nul")
 	if err != nil {
 		// Even after an error, a commit may exist: Ctrl+C can arrive just after it.
 		if now, _ := p.repo.Run(context.WithoutCancel(ctx), "rev-parse", "HEAD"); now == p.head {
@@ -84,17 +73,44 @@ func (p proposal) commit(ctx context.Context) (string, error) {
 			return "", ctx.Err()
 		}
 		return "", failed(domain.CodeGitHookFailed, "Git did not make the commit. A hook, commit signing or a missing Git identity can be the reason.",
-			unchanged+"Fix what is reported above, then run getspin deploy again.", out, err)
+			p.stillThere()+"Fix what is reported above, then run getspin deploy again.", out, err)
 	}
+	return p.approvedCommit(ctx)
+}
 
+// exactPath makes Git take a path as it is, even when it contains pattern characters.
+const exactPath = ":(top,literal)"
+
+func (p proposal) stillThere() string {
+	return "Your changes are still there, on branch " + p.subject.SourceBranch + ". "
+}
+
+// addUntracked tells Git about the new files. It commits a path directly only if it knows it.
+func (p proposal) addUntracked(ctx context.Context) error {
+	if len(p.untracked) == 0 {
+		return nil
+	}
+	out, err := p.repo.Report(ctx, zeroSeparated(exactPath, p.untracked), "add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul")
+	if err == nil {
+		return nil
+	}
+	p.forget(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return failed(domain.CodeInvalidInput, "The new files could not be added.", p.stillThere()+"See what Git reported.", out, err)
+}
+
+// approvedCommit returns the commit just made, if it is exactly what was approved.
+func (p proposal) approvedCommit(ctx context.Context) (string, error) {
 	made, err := p.repo.Run(ctx, "show", "--no-patch", "--format=%H %T %P", "HEAD")
 	if err != nil {
 		return "", gitFailed(ctx, err)
 	}
-	commit, content, _ := strings.Cut(made, " ")
-	if content != p.tree+" "+p.head {
+	commit, treeAndParent, _ := strings.Cut(made, " ")
+	if treeAndParent != p.tree+" "+p.head {
 		return "", failed(domain.CodeApprovalMismatch, "The commit is not what you approved, because a hook or another program changed the files. It was not pushed.",
-			"Look at the commit on branch "+branch+", then run getspin deploy again.", "", nil)
+			"Look at the commit on branch "+p.subject.SourceBranch+", then run getspin deploy again.", "", nil)
 	}
 	return commit, nil
 }
@@ -114,23 +130,29 @@ func (p proposal) push(ctx context.Context, commit string) error {
 		return ctx.Err()
 	}
 	if err != nil {
-		local := "Your work is committed only on this machine, on branch " + branch + ". "
-		refused := strings.HasPrefix(out, "!\t") || strings.Contains(out, "\n!\t")
-		switch {
-		case refused:
-			return failed(domain.CodePushRejected, "The push of branch "+branch+" was rejected.",
-				local+"If the branch has newer commits on "+p.remote+", pull them first. Then run getspin deploy again.", out, err)
-		case git.ExitCode(err) == 1:
-			return failed(domain.CodeGitHookFailed, "A hook or a submodule check stopped the push.", local+"Fix what is reported above, then run getspin deploy again.", out, err)
-		}
-		return failed(domain.CodePushRejected, "Branch "+branch+" could not be pushed.",
-			local+"Check your connection, and that you may push to "+p.subject.Repository+". Then run getspin deploy again.", out, err)
+		return p.pushError(out, err)
 	}
 	if p.subject.CreatesBranch {
 		// A convenience for later git pull and git push. The pull request does not need it.
 		_, _ = p.repo.Run(ctx, "branch", "--quiet", "--set-upstream-to="+p.remote+"/"+branch, branch)
 	}
 	return nil
+}
+
+func (p proposal) pushError(out string, err error) error {
+	branch := p.subject.SourceBranch
+	local := "Your work is committed only on this machine, on branch " + branch + ". "
+	refused := strings.HasPrefix(out, "!\t") || strings.Contains(out, "\n!\t")
+	switch {
+	case refused:
+		return failed(domain.CodePushRejected, "The push of branch "+branch+" was rejected.",
+			local+"If the branch has newer commits on "+p.remote+", pull them first. Then run getspin deploy again.", out, err)
+	case git.ExitCode(err) == 1:
+		return failed(domain.CodeGitHookFailed, "A hook or a submodule check stopped the push.", local+"Fix what is reported above, then run getspin deploy again.", out, err)
+	default:
+		return failed(domain.CodePushRejected, "Branch "+branch+" could not be pushed.",
+			local+"Check your connection, and that you may push to "+p.subject.Repository+". Then run getspin deploy again.", out, err)
+	}
 }
 
 func failed(code domain.ErrorCode, message, next, output string, cause error) error {

@@ -34,10 +34,13 @@ var allowed = map[string][]string{
 	"pullrequest": {"command", "domain", "engine", "git", "secrets", "source"},
 	"artifact":    {"domain", "secrets"},
 	"build":       {"artifact", "domain", "sandbox"},
-	"simulation":  {"approval", "domain", "engine"},
+	"simulation":  {"approval", "domain", "engine", "state"},
 	"state":       {"domain", "workspace"},
-	"cli":         {"command", "config", "doctor", "domain", "engine", "secrets", "setup", "terminal", "workspace"},
-	"bootstrap":   {"analyzer", "approval", "command", "domain", "engine", "pullrequest", "simulation", "source"},
+	"present":     {"domain", "terminal"},
+	"dashboard":   {"domain", "state", "terminal"},
+	"mcpserver":   {"domain", "engine", "present", "terminal"},
+	"cli":         {"command", "config", "doctor", "domain", "engine", "mcpserver", "present", "secrets", "setup", "terminal", "workspace"},
+	"bootstrap":   {"analyzer", "approval", "command", "domain", "engine", "pullrequest", "simulation", "source", "state"},
 }
 
 func TestPackagesDependOnlyInwards(t *testing.T) {

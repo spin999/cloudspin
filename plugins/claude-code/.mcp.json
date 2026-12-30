@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "getspin": {
+      "command": "getspin",
+      "args": ["mcp", "start", "--plugin-api", "1", "--project", "${CLAUDE_PROJECT_DIR}"]
+    }
+  }
+}

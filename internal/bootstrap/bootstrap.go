@@ -15,6 +15,7 @@ import (
 	"getspin/internal/pullrequest"
 	"getspin/internal/simulation"
 	"getspin/internal/source"
+	"getspin/internal/state"
 )
 
 // Values of GETSPIN_SIMULATE.
@@ -32,8 +33,9 @@ func scenarios() string {
 
 // New returns the engine and the authority that records approvals for it. Project
 // analysis is always real. Outside a simulation, so are the source check and pull requests,
-// and everything else fails.
-func New(scenario string) (engine.Engine, engine.ApprovalAuthority, error) {
+// and everything else fails. A simulation is recorded in the state folder records, unless
+// that is empty.
+func New(scenario, records string) (engine.Engine, engine.ApprovalAuthority, error) {
 	if scenario == "" {
 		checks := source.Git{Stream: command.Exec{}}
 		approvals := approval.New(time.Now, approval.RandomID)
@@ -59,8 +61,17 @@ func New(scenario string) (engine.Engine, engine.ApprovalAuthority, error) {
 	default:
 		return nil, nil, domain.Errorf(domain.CodeInvalidInput, "GETSPIN_SIMULATE must be one of: %s.", scenarios())
 	}
+	if records == "" {
+		simulated := simulation.New(options)
+		return simulatedEngine{simulated}, simulated.Approvals, nil
+	}
+	store, err := state.NewStore(records)
+	if err != nil {
+		return nil, nil, err
+	}
+	options.NewID = approval.RandomID
 	simulated := simulation.New(options)
-	return simulatedEngine{simulated}, simulated.Approvals, nil
+	return simulatedEngine{simulation.NewRecorder(simulated, store)}, simulated.Approvals, nil
 }
 
 type developmentEngine struct {

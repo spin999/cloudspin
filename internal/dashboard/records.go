@@ -1,0 +1,283 @@
+package dashboard
+
+import (
+	"io/fs"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"getspin/internal/domain"
+	"getspin/internal/state"
+	"getspin/internal/terminal"
+)
+
+const (
+	historyLength = 30
+	logPage       = 500
+)
+
+// Source is a place with records of deployments.
+type Source struct {
+	Store     state.Store
+	Simulated bool
+}
+
+type overview struct {
+	Now      time.Time `json:"now"`
+	Version  string    `json:"version"`
+	Projects []project `json:"projects"`
+}
+
+type project struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	AccountID string `json:"accountId"`
+	Region    string `json:"region"`
+	Simulated bool   `json:"simulated"`
+	// Problem says why the records cannot be shown.
+	Problem     string           `json:"problem,omitzero"`
+	Deployments []deployment     `json:"deployments"`
+	Releases    []domain.Release `json:"releases"`
+}
+
+type deployment struct {
+	ID             domain.DeploymentID `json:"id"`
+	Operation      domain.Operation    `json:"operation"`
+	State          domain.State        `json:"state"`
+	Finished       bool                `json:"finished"`
+	Branch         string              `json:"branch"`
+	Repository     string              `json:"repository"`
+	CommitSHA      domain.CommitSHA    `json:"commitSha"`
+	ReleaseID      domain.ReleaseID    `json:"releaseId,omitzero"`
+	ApprovalMethod string              `json:"approvalMethod,omitzero"`
+	PullRequestURL string              `json:"pullRequestUrl,omitzero"`
+	Failure        *domain.Failure     `json:"failure,omitzero"`
+	StartedAt      time.Time           `json:"startedAt"`
+	UpdatedAt      time.Time           `json:"updatedAt"`
+	// Interrupted means that no getSpin process is working on it any more.
+	Interrupted bool `json:"interrupted"`
+}
+
+type details struct {
+	Now    time.Time `json:"now"`
+	Stages []stage   `json:"stages"`
+	Plan   *plan     `json:"plan,omitzero"`
+	Logs   []logLine `json:"logs"`
+}
+
+type stage struct {
+	State     domain.State `json:"state"`
+	EnteredAt time.Time    `json:"enteredAt"`
+}
+
+type plan struct {
+	Subject   string                  `json:"subject"`
+	Resources []domain.ResourceChange `json:"resources"`
+	Warnings  []string                `json:"warnings"`
+	FileCount int                     `json:"fileCount"`
+	TotalSize string                  `json:"totalSize"`
+	ExpiresAt time.Time               `json:"expiresAt"`
+}
+
+type logLine struct {
+	Seq   int64        `json:"seq"`
+	At    time.Time    `json:"at"`
+	Stage domain.State `json:"stage"`
+	Text  string       `json:"text"`
+}
+
+// records reads every project of its sources. It never takes a lock or writes a record,
+// and keeps projects open between requests.
+type records struct {
+	sources []Source
+
+	mu   sync.Mutex
+	open map[string]opened
+}
+
+type opened struct {
+	project *state.Project
+	file    fs.FileInfo
+}
+
+// at identifies one project across all sources.
+type at struct {
+	source Source
+	key    state.Key
+}
+
+func (a at) id() string {
+	kind := "real"
+	if a.source.Simulated {
+		kind = "simulated"
+	}
+	return kind + "/" + a.key.AccountID + "/" + a.key.Project
+}
+
+func (r *records) find() ([]at, error) {
+	var found []at
+	for _, source := range r.sources {
+		keys, err := source.Store.Find()
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range keys {
+			found = append(found, at{source, key})
+		}
+	}
+	return found, nil
+}
+
+// project opens the records, or returns the open ones when they are still the same file.
+func (r *records) project(a at) (*state.Project, error) {
+	file, err := os.Stat(a.source.Store.RecordsFile(a.key))
+	current, isOpen := r.open[a.id()]
+	if isOpen && err == nil && os.SameFile(file, current.file) {
+		return current.project, nil
+	}
+	if isOpen {
+		current.project.Close()
+		delete(r.open, a.id())
+	}
+	if err != nil {
+		return nil, domain.Errorf(domain.CodeNotFound, "The records of this project are gone.")
+	}
+	p, err := a.source.Store.Open(a.key)
+	if err != nil {
+		return nil, err
+	}
+	r.open[a.id()] = opened{p, file}
+	return p, nil
+}
+
+func (r *records) close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, o := range r.open {
+		o.project.Close()
+	}
+	clear(r.open)
+}
+
+func (r *records) overview() ([]project, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	found, err := r.find()
+	if err != nil {
+		return nil, err
+	}
+	list := []project{}
+	for _, a := range found {
+		p := project{ID: a.id(), Name: a.key.Project, AccountID: a.key.AccountID, Simulated: a.source.Simulated}
+		// One project with a problem must not hide the others.
+		if err := r.fill(&p, a); err != nil {
+			p.Problem = explain(err)
+		}
+		list = append(list, p)
+	}
+	slices.SortStableFunc(list, func(a, b project) int { return b.lastChange().Compare(a.lastChange()) })
+	return list, nil
+}
+
+func (p project) lastChange() time.Time {
+	if len(p.Deployments) == 0 {
+		return time.Time{}
+	}
+	return p.Deployments[0].UpdatedAt
+}
+
+func (r *records) fill(p *project, a at) error {
+	p.Deployments, p.Releases = []deployment{}, []domain.Release{}
+	from, err := r.project(a)
+	if err != nil {
+		return err
+	}
+	record, err := from.Record()
+	if err != nil {
+		return err
+	}
+	p.Region = record.Region
+	// Read before the deployments: one that finishes in between must not look interrupted.
+	holder, held, err := from.Holder()
+	if err != nil {
+		return err
+	}
+	saved, err := from.Deployments(historyLength)
+	if err != nil {
+		return err
+	}
+	for i, d := range saved {
+		// A plan may wait for approval without a process.
+		waits := d.State == domain.StatePlanned
+		works := held && i == 0 && (holder.DeploymentID == "" || holder.DeploymentID == d.ID)
+		p.Deployments = append(p.Deployments, deployment{
+			ID: d.ID, Operation: d.Operation, State: d.State, Finished: d.State.Finished(), Branch: d.Branch, Repository: d.Repository,
+			CommitSHA: d.CommitSHA, ReleaseID: d.ReleaseID, ApprovalMethod: string(d.ApprovalMethod), PullRequestURL: d.PullRequestURL,
+			Failure: d.Failure, StartedAt: d.StartedAt, UpdatedAt: d.UpdatedAt,
+			Interrupted: !d.State.Finished() && !waits && !works,
+		})
+	}
+	releases, err := from.Releases()
+	for _, release := range releases {
+		p.Releases = append(p.Releases, release.Release)
+	}
+	return err
+}
+
+// details returns one deployment, with the log lines after the given one.
+func (r *records) details(projectID string, id domain.DeploymentID, after int64) (details, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := details{Stages: []stage{}, Logs: []logLine{}}
+	found, err := r.find()
+	if err != nil {
+		return d, err
+	}
+	i := slices.IndexFunc(found, func(a at) bool { return a.id() == projectID })
+	if i < 0 {
+		return d, domain.Errorf(domain.CodeNotFound, "The records of this project are gone.")
+	}
+	from, err := r.project(found[i])
+	if err != nil {
+		return d, err
+	}
+	saved, err := from.Deployment(id)
+	if err != nil {
+		return d, err
+	}
+	stages, err := from.Stages(id)
+	if err != nil {
+		return d, err
+	}
+	for _, s := range stages {
+		d.Stages = append(d.Stages, stage{s.State, s.EnteredAt})
+	}
+	if saved.PlanID != "" {
+		p, err := from.Plan(saved.PlanID)
+		switch {
+		case err == nil && p.DeploymentID == id:
+			d.Plan = &plan{
+				Subject: terminal.Clean(p.Plan.Source.Commit.Subject), Resources: p.Plan.Resources, Warnings: p.Plan.Warnings,
+				FileCount: p.Plan.Artifact.FileCount, TotalSize: terminal.FormatBytes(p.Plan.Artifact.TotalSize), ExpiresAt: p.ExpiresAt,
+			}
+		case err != nil && !domain.HasCode(err, domain.CodeNotFound):
+			return d, err
+		}
+	}
+	lines, err := from.Logs(id, after, logPage)
+	for _, l := range lines {
+		d.Logs = append(d.Logs, logLine{l.Seq, l.At, l.Stage, terminal.Clean(l.Text)})
+	}
+	return d, err
+}
+
+// explain returns the text of a known error. Others may contain anything.
+func explain(err error) string {
+	known, ok := domainError(err)
+	if !ok {
+		return "The records cannot be read."
+	}
+	return terminal.Clean(strings.TrimSpace(known.Message + ". " + known.NextStep))
+}

@@ -1,0 +1,12 @@
+{
+  "name": "getspin",
+  "description": "Deploy to your own cloud account with getSpin",
+  "owner": { "name": "getSpin" },
+  "plugins": [
+    {
+      "name": "getspin",
+      "source": "./plugins/claude-code",
+      "description": "Build in a local sandbox and deploy to your own AWS account"
+    }
+  ]
+}
