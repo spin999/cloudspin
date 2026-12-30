@@ -44,7 +44,7 @@ func TestOpenCreatesProject(t *testing.T) {
 		}
 	}
 	var version int
-	if err := p.db.QueryRow(`SELECT version FROM schema`).Scan(&version); err != nil || version != 1 {
+	if err := p.db.QueryRow(`SELECT version FROM schema`).Scan(&version); err != nil || version != schemaVersion {
 		t.Fatalf("version %d, %v", version, err)
 	}
 	if p.TofuDir() != filepath.Join(dir, "tofu") || p.ArtifactsDir() != filepath.Join(dir, "artifacts") || p.Key() != testKey {

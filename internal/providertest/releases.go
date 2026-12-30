@@ -89,6 +89,44 @@ func ReleaseStore(t *testing.T, store engine.ReleaseStore, site engine.Site) {
 	})
 }
 
+func ReleaseDelete(t *testing.T, store engine.ReleaseStore, site engine.Site) {
+	ctx := t.Context()
+	files := Artifact(t, "a")
+	first, second := NewReleaseID(), NewReleaseID()
+	for _, id := range []domain.ReleaseID{first, second} {
+		if err := store.Upload(ctx, site, id, files, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("deleting one keeps shared files a kept release lists", func(t *testing.T) {
+		if err := store.Delete(ctx, site, first, []domain.ArtifactManifest{files.Manifest}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Manifest(ctx, site, first); Code(err) != domain.CodeNotFound {
+			t.Errorf("deleted manifest: %v", err)
+		}
+		if ids, _ := store.Releases(ctx, site); slices.Contains(ids, first) || !slices.Contains(ids, second) {
+			t.Errorf("Releases = %v", ids)
+		}
+		if err := store.Upload(ctx, site, NewReleaseID(), Artifact(t, "b"), nil); Code(err) != domain.CodeUploadFailed {
+			t.Errorf("shared files were removed while in use: %v", err)
+		}
+	})
+	t.Run("deleting the last removes the shared files", func(t *testing.T) {
+		if err := store.Delete(ctx, site, second, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Upload(ctx, site, NewReleaseID(), Artifact(t, "b"), nil); err != nil {
+			t.Errorf("shared files remain: %v", err)
+		}
+	})
+	t.Run("deleting again is harmless", func(t *testing.T) {
+		if err := store.Delete(ctx, site, second, nil); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 func LivePointer(t *testing.T, pointer engine.LivePointer, site engine.Site) {
 	ctx := t.Context()
 	before, err := pointer.Read(ctx, site)

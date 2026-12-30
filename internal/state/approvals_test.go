@@ -157,3 +157,30 @@ func TestApproveRollsBackOnBadTransition(t *testing.T) {
 		t.Fatal("approval was used")
 	}
 }
+
+func TestApprovalsForListsUnusedNewestFirst(t *testing.T) {
+	p, l := lockProject(t)
+	first := recordApproval(t, p)
+	second := domain.Approval{ApprovalID: "apr_def456", SubjectHash: first.SubjectHash, Method: domain.ApprovedInClient,
+		ApprovedAt: t0.Add(time.Minute), ExpiresAt: t0.Add(time.Hour)}
+	if err := p.RecordApproval("req_abc123", second); err != nil {
+		t.Fatal(err)
+	}
+	other := domain.Approval{ApprovalID: "apr_ghi789", SubjectHash: strings.Repeat("f", 64), Method: domain.ApprovedInTerminal,
+		ApprovedAt: t0, ExpiresAt: t0.Add(time.Hour)}
+	if err := p.RecordApproval("req_abc123", other); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.ApprovalsFor(first.SubjectHash)
+	if err != nil || len(got) != 2 || got[0].ApprovalID != "apr_def456" || got[1].ApprovalID != "apr_abc123" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	plannedDeployment(t, l, "dep_abc123")
+	if err := l.Approve("dep_abc123", "apr_def456", t0.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = p.ApprovalsFor(first.SubjectHash)
+	if err != nil || len(got) != 1 || got[0].ApprovalID != "apr_abc123" {
+		t.Errorf("after use: %+v, %v", got, err)
+	}
+}

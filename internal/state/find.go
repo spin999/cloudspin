@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"getspin/internal/domain"
 )
@@ -52,3 +53,21 @@ func (p *Project) Holder() (Holder, bool, error) {
 	err = syscall.Kill(h.PID, 0)
 	return h, err == nil || errors.Is(err, syscall.EPERM), nil
 }
+
+func (s Store) Archive(k Key, at time.Time) (string, error) {
+	from := s.dir(k)
+	if _, err := os.Stat(filepath.Join(from, "records.db")); os.IsNotExist(err) {
+		return "", domain.Errorf(domain.CodeNotFound, "There are no records for %s to archive.", k.Project)
+	}
+	parent := filepath.Join(s.root, "archive", k.AccountID, k.Project)
+	if err := ensurePrivateDir(s.root, parent); err != nil {
+		return "", err
+	}
+	to := filepath.Join(parent, k.Environment+"-"+at.UTC().Format("20060102T150405Z"))
+	if err := os.Rename(from, to); err != nil {
+		return "", stateError("cannot archive the records of "+k.Project, err)
+	}
+	return to, nil
+}
+
+func (s Store) Root() string { return s.root }

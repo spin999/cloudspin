@@ -224,3 +224,19 @@ func TestPublishRefusesBadURLBeforeSwitch(t *testing.T) {
 		t.Errorf("err = %v, calls = %v", err, p.calls)
 	}
 }
+
+func TestSwitchedIsCalledBeforeVerifying(t *testing.T) {
+	p, v := setup("rel_aaaaaa")
+	r := request(previous)
+	r.Switched = func() { p.calls = append(p.calls, "switched") }
+	if _, err := Publish(context.Background(), p, v, r); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"read", "write rel_bbbbbb", "switched", "verify rel_bbbbbb"}; !slices.Equal(p.calls, want) {
+		t.Errorf("calls = %v", p.calls)
+	}
+	p, v = setup("rel_aaaaaa")
+	p.writeErr = []error{&domain.Error{Code: domain.CodeLiveReleaseChanged, Message: "changed"}}
+	r.Switched = func() { t.Error("called without a switch") }
+	Publish(context.Background(), p, v, r)
+}

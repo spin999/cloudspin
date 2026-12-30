@@ -107,8 +107,11 @@ func run(t *testing.T, s setup, args ...string) outcome {
 	}
 	var out, errs bytes.Buffer
 	prompt := &script{t: t, left: s.answers}
+	records := t.TempDir()
 	env := cli.Environment{
-		Version: "test", Connect: func() (engine.Engine, engine.ApprovalAuthority, error) { return bootstrap.New(s.simulate, "") },
+		Version: "test", Connect: func() (engine.Engine, engine.ApprovalAuthority, error) {
+			return bootstrap.New(bootstrap.Options{Scenario: s.simulate, Records: records, Version: "test"})
+		},
 		Prompt: prompt, Runner: fakeRunner{}, Stdout: &out, Stderr: &errs, Dir: s.dir, Platform: "darwin",
 		Getenv: func(string) string { return "" }, Terminal: s.answers != nil, Simulated: s.simulate != "",
 		Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
@@ -267,7 +270,7 @@ func TestPullRequestThatOthersChange(t *testing.T) {
 		opened := []answer{{"What would you like", "open_pull_request"}, {"Which files", "all"}, {"Commit", ""}, {"title", ""}, {"Desc", ""}, {"New branch", "main"}, {"New branch", "x"}, {"Continue", "yes"}}
 		return setup{simulate: "local-changes", answers: slices.Concat(opened, more), change: func(env *cli.Environment) {
 			env.Connect = func() (engine.Engine, engine.ApprovalAuthority, error) {
-				e, approvals, err := bootstrap.New("local-changes", "")
+				e, approvals, err := bootstrap.New(bootstrap.Options{Scenario: "local-changes"})
 				other.Engine = e
 				return &other, approvals, err
 			}
@@ -332,7 +335,7 @@ func TestStoppingAtAMovedBranchCancelsTheDeployment(t *testing.T) {
 	var decisions []engine.BranchDecision
 	run(t, setup{simulate: "branch-moved", answers: []answer{{"Deploy", "yes"}, {"What", ctrlC}}, change: func(env *cli.Environment) {
 		env.Connect = func() (engine.Engine, engine.ApprovalAuthority, error) {
-			e, approvals, err := bootstrap.New("branch-moved", "")
+			e, approvals, err := bootstrap.New(bootstrap.Options{Scenario: "branch-moved"})
 			return abandoned{e, &decisions}, approvals, err
 		}
 	}}, "deploy").wantCode(domain.ExitCancelled)
@@ -382,14 +385,11 @@ func TestReadCommandsPrintOneDocument(t *testing.T) {
 	run(t, setup{simulate: "success"}, "history").wantOut("No releases yet")
 }
 
-func TestUnfinishedCommandsFailInsteadOfPretending(t *testing.T) {
-	for _, args := range [][]string{{"status"}, {"rollback"}, {"destroy"}, {"unlock"}} {
-		if e := run(t, setup{}, append(args, "--json")...).wantError(domain.ExitInternal, domain.CodeInternal); !strings.Contains(e.Message, "not available") {
-			t.Errorf("%v: %s", args, e.Message)
-		}
+func TestRealCommandsStartWithTheConfiguration(t *testing.T) {
+	for _, args := range [][]string{{"status"}, {"history"}, {"rollback"}, {"destroy"}, {"unlock"}} {
+		run(t, setup{}, append(args, "--json")...).wantError(domain.ExitConfig, domain.CodeConfigMissing)
 	}
 	run(t, setup{}, "approve", "req_12345678", "--json").wantError(domain.ExitState, domain.CodeNotFound)
-	// The source check before a deployment and the cloud login check are real, and start with the configuration.
 	run(t, setup{}, "deploy", "--json").wantError(domain.ExitConfig, domain.CodeConfigMissing)
 	run(t, setup{}, "connect", "aws", "--json").wantError(domain.ExitConfig, domain.CodeConfigMissing)
 	run(t, setup{simulate: "typo"}, "status", "--json").wantError(domain.ExitConfig, domain.CodeInvalidInput)
@@ -567,4 +567,24 @@ func TestSetupRunsNothingWithoutAgreement(t *testing.T) {
 		env.Runner, env.Platform = fakeRunner{"docker": says("", stopped)}, "windows"
 	}
 	run(t, windows, "setup").wantCode(domain.ExitPrerequisite).wantErr("Next: Open PowerShell").wantErr("\n      Restart")
+}
+
+type waiting struct {
+	engine.Engine
+	waited *bool
+}
+
+func (w waiting) Wait() { *w.waited = true }
+
+func TestBackgroundWorkFinishesBeforeExit(t *testing.T) {
+	waited := false
+	run(t, setup{simulate: "success", change: func(env *cli.Environment) {
+		env.Connect = func() (engine.Engine, engine.ApprovalAuthority, error) {
+			e, approvals, err := bootstrap.New(bootstrap.Options{Scenario: "success"})
+			return waiting{e, &waited}, approvals, err
+		}
+	}}, "history").wantCode(0)
+	if !waited {
+		t.Error("the command exited without waiting for background work")
+	}
 }

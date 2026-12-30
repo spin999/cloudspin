@@ -62,8 +62,10 @@ func run() domain.ExitCode {
 		return []dashboard.Source{{Store: deployed}, {Store: simulated, Simulated: true}}, err
 	}}
 	return cli.Run(ctx, cli.Environment{
-		Version:   version,
-		Connect:   func() (engine.Engine, engine.ApprovalAuthority, error) { return bootstrap.New(scenario, simulations) },
+		Version: version,
+		Connect: func() (engine.Engine, engine.ApprovalAuthority, error) {
+			return bootstrap.New(bootstrap.Options{Scenario: scenario, Records: records, Simulations: simulations, Version: version})
+		},
 		Dashboard: board,
 		WriteLink: board.WriteLink,
 		Prompt:    terminal.NewPrompt(os.Stdin, os.Stderr),

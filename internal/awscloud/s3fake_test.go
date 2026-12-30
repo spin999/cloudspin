@@ -92,6 +92,9 @@ func (f *s3Fake) serve(w http.ResponseWriter, r *http.Request) {
 		f.list(w, r)
 	case r.Method == http.MethodPut:
 		f.put(w, r, key)
+	case r.Method == http.MethodDelete:
+		delete(f.objects, key)
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodHead || r.Method == http.MethodGet:
 		o, ok := f.objects[key]
 		if !ok {

@@ -358,3 +358,18 @@ func TestConfigComesFromTheCommit(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitsBetween(t *testing.T) {
+	c := newCheckout(t)
+	git := source.Git{Stream: command.Exec{}}
+	from := domain.CommitSHA(c.git("rev-parse", "HEAD"))
+	second := c.commit("Second", "a.txt", "a")
+	third := c.commit("Third", "b.txt", "b")
+	commits, err := git.Commits(t.Context(), c.dir, from, third)
+	if err != nil || len(commits) != 2 || commits[0].SHA != third || commits[1].SHA != second || commits[0].Subject != "Third" {
+		t.Errorf("got %+v, %v", commits, err)
+	}
+	if _, err := git.Commits(t.Context(), c.dir, "nope", third); !domain.HasCode(err, domain.CodeInvalidInput) {
+		t.Errorf("bad commit: %v", err)
+	}
+}
