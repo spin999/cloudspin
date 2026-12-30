@@ -4,7 +4,7 @@ Lets Claude deploy your project to your own AWS account with [getSpin](../../REA
 
 ## Install
 
-1. Install the `getspin` command, and run `getspin doctor` in your project.
+1. [Install](../../README.md#install) the `getspin` command, and run `getspin doctor` in your project.
 2. In Claude Code:
 
 ```text

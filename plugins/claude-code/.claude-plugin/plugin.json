@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Build in a local sandbox and deploy to your own AWS account. Every change needs your approval.",
   "author": { "name": "getSpin" },
+  "license": "Apache-2.0",
   "homepage": "https://github.com/spin999/cloudspin",
   "repository": "https://github.com/spin999/cloudspin"
 }
