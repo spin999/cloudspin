@@ -15,7 +15,7 @@ func TestDescribeAddressHidesLogins(t *testing.T) {
 		"https://user:p@ss@github.com/owner/repo":       "github.com/owner/repo",
 		"/": "remote repository",
 	} {
-		if got := describeAddress(address); got != want {
+		if got := DescribeAddress(address); got != want {
 			t.Errorf("%s: got %q, want %q", address, got, want)
 		}
 	}

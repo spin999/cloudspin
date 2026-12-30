@@ -17,7 +17,9 @@ const (
 )
 
 type LocalChange struct {
-	Path   string       `json:"path"`
+	Path string `json:"path"`
+	// From is the old path of a renamed file.
+	From   string       `json:"from,omitzero"`
 	Status ChangeStatus `json:"status"`
 	Staged bool         `json:"staged"`
 }
@@ -126,7 +128,10 @@ const (
 	MergeReviewRequired Mergeability = "review_required"
 	MergeConflicts      Mergeability = "conflicts"
 	MergeNoPermission   Mergeability = "no_permission"
-	MergeUnknown        Mergeability = "unknown"
+	// MergeBlocked means that the Git host refuses for another reason, such as a draft or
+	// a branch rule.
+	MergeBlocked Mergeability = "blocked"
+	MergeUnknown Mergeability = "unknown"
 )
 
 type PullRequest struct {
@@ -138,4 +143,26 @@ type PullRequest struct {
 	State            PullRequestState `json:"state"`
 	Mergeability     Mergeability     `json:"mergeability"`
 	MergeMethods     []MergeMethod    `json:"mergeMethods"`
+}
+
+// SourceBranchPrefix starts the name of every branch that getSpin suggests.
+const SourceBranchPrefix = "getspin/"
+
+// SuggestBranch turns a description of the changes into a branch name.
+func SuggestBranch(description string) string {
+	const maxLength = 40
+	var name strings.Builder
+	for _, r := range strings.ToLower(description) {
+		switch {
+		case name.Len() >= maxLength:
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			name.WriteRune(r)
+		case name.Len() > 0 && !strings.HasSuffix(name.String(), "-"):
+			name.WriteByte('-')
+		}
+	}
+	if slug := strings.Trim(name.String(), "-"); slug != "" {
+		return SourceBranchPrefix + slug
+	}
+	return SourceBranchPrefix + "changes"
 }

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"getspin/internal/approval"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
 )
@@ -19,16 +20,20 @@ type Options struct {
 	Plan              *domain.DeploymentPlan
 	VerificationFails bool
 	Now               func() time.Time
+	// NewID returns the part after the prefix of plan, deployment and release IDs. When
+	// nil, they are the same in every simulation.
+	NewID func() string
 }
 
 // Engine implements engine.Engine in memory. Each status call moves a running
 // deployment forward by one stage.
 type Engine struct {
-	Approvals *Approvals
+	Approvals *approval.Memory
 
 	source            *Source
 	verificationFails bool
 	now               func() time.Time
+	newID             func() string
 
 	mu          sync.Mutex
 	plan        domain.DeploymentPlan
@@ -43,7 +48,7 @@ var _ engine.Engine = (*Engine)(nil)
 func New(options Options) *Engine {
 	e := &Engine{
 		source: cmp.Or(options.Source, &Source{Report: SampleReport()}), verificationFails: options.VerificationFails,
-		now: options.Now, plan: SamplePlan(),
+		now: options.Now, newID: options.NewID, plan: SamplePlan(),
 	}
 	if e.now == nil {
 		e.now = time.Now
@@ -51,7 +56,11 @@ func New(options Options) *Engine {
 	if options.Plan != nil {
 		e.plan = *options.Plan
 	}
-	e.Approvals = newApprovals(e.now)
+	if e.newID != nil {
+		e.plan.PlanID = domain.PlanID("plan_" + e.newID())
+	}
+	next := 0
+	e.Approvals = approval.New(e.now, func() string { next++; return fmt.Sprintf("%08d", next) })
 	if live := e.plan.BasedOnReleaseID; live != "" {
 		e.releases = []domain.Release{
 			e.release(live, e.plan.Source.LiveCommitSHA, true),
@@ -120,7 +129,7 @@ func (e *Engine) OpenPullRequest(_ context.Context, in engine.OpenPullRequestInp
 		DeploymentBranch: cmp.Or(in.Branch, report.DeploymentBranch), Files: in.Files, DiffHash: domain.HashValue(report.Changes),
 		UnpushedCommits: report.UnpushedCommits, CommitMessage: in.CommitMessage, Title: in.Title, Body: in.Body,
 	}
-	if err := e.Approvals.consume(subject); err != nil {
+	if err := e.Approvals.Use(subject); err != nil {
 		return domain.PullRequest{}, err
 	}
 	e.pullRequest = &domain.PullRequest{
@@ -168,7 +177,7 @@ func (e *Engine) MergePullRequest(_ context.Context, in engine.MergePullRequestI
 	if pr.HeadSHA != in.HeadSHA {
 		return domain.PullRequest{}, domain.Errorf(domain.CodeApprovalMismatch, "The pull request changed. Review it again.")
 	}
-	if err := e.Approvals.consume(domain.MergePullRequestSubject{
+	if err := e.Approvals.Use(domain.MergePullRequestSubject{
 		Repository: e.source.Report.Repository, Number: pr.Number, DeploymentBranch: pr.DeploymentBranch, HeadSHA: in.HeadSHA, Method: in.Method,
 	}); err != nil {
 		return domain.PullRequest{}, err
@@ -216,7 +225,7 @@ func (e *Engine) StartDeployment(_ context.Context, projectRoot string, id domai
 		if d.PlanID != id || d.State != domain.StatePlanned {
 			continue
 		}
-		if err := e.Approvals.consume(domain.NewDeploySubject(e.plan)); err != nil {
+		if err := e.Approvals.Use(domain.NewDeploySubject(e.plan)); err != nil {
 			return "", err
 		}
 		return d.DeploymentID, e.move(d, domain.StateApproved)
@@ -242,7 +251,7 @@ func (e *Engine) ResolveBranchMove(_ context.Context, projectRoot string, id dom
 	case engine.Rebuild, engine.CancelDeployment:
 	case engine.PublishApproved:
 		next = domain.StatePublishing
-		if err := e.Approvals.consume(domain.BranchMovedSubject{
+		if err := e.Approvals.Use(domain.BranchMovedSubject{
 			DeploymentID: id, PlanHash: e.plan.Hash(), BuiltCommit: d.BranchCheck.BuiltCommit, NewHead: d.BranchCheck.Head,
 		}); err != nil {
 			return domain.DeploymentStatus{}, err
@@ -309,7 +318,7 @@ func (e *Engine) Rollback(_ context.Context, projectRoot string, releaseID domai
 		return "", domain.Errorf(domain.CodeNotFound, "There is no earlier release to restore.")
 	}
 	to := e.releases[target].ReleaseID
-	if err := e.Approvals.consume(domain.RollbackSubject{
+	if err := e.Approvals.Use(domain.RollbackSubject{
 		Project: e.plan.Project, Target: e.plan.Target, FromReleaseID: live.ReleaseID, ToReleaseID: to,
 	}); err != nil {
 		return "", err
@@ -331,7 +340,7 @@ func (e *Engine) Destroy(_ context.Context, projectRoot string) (domain.Deployme
 	for _, r := range e.releases {
 		subject.ReleaseIDs = append(subject.ReleaseIDs, r.ReleaseID)
 	}
-	if err := e.Approvals.consume(subject); err != nil {
+	if err := e.Approvals.Use(subject); err != nil {
 		return "", err
 	}
 	return e.begin(domain.OperationDestroy, "").DeploymentID, nil

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"time"
@@ -16,8 +17,10 @@ import (
 	"getspin/internal/bootstrap"
 	"getspin/internal/cli"
 	"getspin/internal/command"
+	"getspin/internal/dashboard"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
+	"getspin/internal/state"
 	"getspin/internal/terminal"
 )
 
@@ -38,12 +41,35 @@ func run() domain.ExitCode {
 		return domain.ExitInternal
 	}
 	scenario := os.Getenv("GETSPIN_SIMULATE")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Error: the home directory cannot be found.")
+		return domain.ExitInternal
+	}
+	records := filepath.Join(home, ".getspin")
+	simulations := records + "-simulation"
+	executable, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Error: the getspin program cannot be found.")
+		return domain.ExitInternal
+	}
+	board := dashboard.Control{Dir: records, Version: version, Executable: executable, Sources: func() ([]dashboard.Source, error) {
+		deployed, err := state.NewStore(records)
+		if err != nil {
+			return nil, err
+		}
+		simulated, err := state.NewStore(simulations)
+		return []dashboard.Source{{Store: deployed}, {Store: simulated, Simulated: true}}, err
+	}}
 	return cli.Run(ctx, cli.Environment{
 		Version:   version,
-		Connect:   func() (engine.Engine, engine.ApprovalAuthority, error) { return bootstrap.New(scenario) },
+		Connect:   func() (engine.Engine, engine.ApprovalAuthority, error) { return bootstrap.New(scenario, simulations) },
+		Dashboard: board,
+		WriteLink: board.WriteLink,
 		Prompt:    terminal.NewPrompt(os.Stdin, os.Stderr),
 		Runner:    command.Exec{},
 		Streamer:  command.Exec{},
+		Stdin:     os.Stdin,
 		Stdout:    os.Stdout,
 		Stderr:    os.Stderr,
 		Dir:       dir,
@@ -59,7 +85,8 @@ func run() domain.ExitCode {
 // waiter returns a pause that ends early on cancellation. Simulations do not need to
 // wait for anything real.
 func waiter(simulated bool) func(context.Context, time.Duration) error {
-	const simulatedPause = 300 * time.Millisecond
+	// Slow enough to follow the stages.
+	const simulatedPause = time.Second
 	return func(ctx context.Context, d time.Duration) error {
 		if simulated {
 			d = min(d, simulatedPause)

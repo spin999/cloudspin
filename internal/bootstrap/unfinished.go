@@ -26,15 +26,6 @@ func refuse[T any]() (T, error) {
 func (unfinished) ListCloudProviders(context.Context) ([]engine.CloudProvider, error) {
 	return refuse[[]engine.CloudProvider]()
 }
-func (unfinished) OpenPullRequest(context.Context, engine.OpenPullRequestInput) (domain.PullRequest, error) {
-	return refuse[domain.PullRequest]()
-}
-func (unfinished) PullRequestStatus(context.Context, string, int) (domain.PullRequest, error) {
-	return refuse[domain.PullRequest]()
-}
-func (unfinished) MergePullRequest(context.Context, engine.MergePullRequestInput) (domain.PullRequest, error) {
-	return refuse[domain.PullRequest]()
-}
 func (unfinished) CreatePlan(context.Context, engine.CreatePlanInput) (domain.DeploymentID, error) {
 	return refuse[domain.DeploymentID]()
 }
@@ -68,13 +59,4 @@ func (unfinished) ExportState(context.Context, engine.BackupInput) error {
 }
 func (unfinished) ImportState(context.Context, engine.BackupInput) ([]string, error) {
 	return refuse[[]string]()
-}
-
-type unfinishedApprovals struct{}
-
-func (unfinishedApprovals) Request(context.Context, string, domain.RequestID) (domain.ApprovalRequest, error) {
-	return domain.ApprovalRequest{}, notAvailable("Approval")
-}
-func (unfinishedApprovals) Approve(context.Context, string, domain.RequestID, domain.ApprovalMethod) (domain.Approval, error) {
-	return domain.Approval{}, notAvailable("Approval")
 }

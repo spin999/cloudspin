@@ -41,6 +41,12 @@ type Environment struct {
 	// Streamer runs setup steps, whose output the developer sees.
 	Streamer command.Streamer
 
+	Dashboard Dashboard
+	// WriteLink saves a page that leads to a private address, and returns its path.
+	WriteLink func(address string) (string, error)
+
+	// Stdin is read by the MCP server. Questions use Prompt.
+	Stdin io.ReadCloser
 	// Stdout receives only the result. Progress, questions and errors go to Stderr.
 	Stdout, Stderr io.Writer
 	Dir            string
@@ -89,6 +95,7 @@ type runner struct {
 
 	project        string
 	nonInteractive bool
+	noDashboard    bool
 }
 
 // result is what a command produces: data for --json, and text for people.
@@ -107,6 +114,8 @@ type session struct {
 	// interactive is false for scripts. Nothing may then prompt, commit, or approve an
 	// infrastructure change.
 	interactive bool
+	// autoDashboard is true until the dashboard was started, or if it should not be.
+	autoDashboard bool
 }
 
 func (s *session) info(text string) { fmt.Fprintln(s.Stderr, text) }
@@ -145,7 +154,7 @@ func (r *runner) newSession() (*session, error) {
 	}
 	return &session{
 		Environment: r.env, engine: eng, approvals: approvals, dir: dir, root: repositoryRoot(dir),
-		interactive: r.env.Terminal && !r.json && !r.nonInteractive,
+		interactive: r.env.Terminal && !r.json && !r.nonInteractive, autoDashboard: r.wantsDashboard(),
 	}, nil
 }
 
@@ -194,19 +203,25 @@ func (r *runner) report(ctx context.Context, err error) domain.ExitCode {
 	}
 	if r.json {
 		_ = r.writeJSON(envelope{Error: new(known.Payload())})
-		return known.Code.ExitCode()
-	}
-	fmt.Fprintf(r.env.Stderr, "Error: %s\n", terminal.Clean(known.Message))
-	if known.NextStep != "" {
-		for i, line := range strings.Split(known.NextStep, "\n") {
-			label := "Next: "
-			if i > 0 {
-				label = "      "
-			}
-			fmt.Fprintf(r.env.Stderr, "%s%s\n", label, terminal.Clean(line))
-		}
+	} else {
+		printError(r.env.Stderr, known)
 	}
 	return known.Code.ExitCode()
+}
+
+func printError(w io.Writer, e *domain.Error) {
+	fmt.Fprintf(w, "Error: %s\n", terminal.Clean(e.Message))
+	if printed, ok := e.Details.(domain.ProgramOutput); ok {
+		fmt.Fprintln(w, terminal.CleanBlock(printed.Output))
+	}
+	if e.NextStep == "" {
+		return
+	}
+	label := "Next: "
+	for line := range strings.SplitSeq(e.NextStep, "\n") {
+		fmt.Fprintf(w, "%s%s\n", label, terminal.Clean(line))
+		label = "      "
+	}
 }
 
 // cancellation reports whether the developer stopped the command, and what to tell them.

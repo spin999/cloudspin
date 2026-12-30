@@ -30,36 +30,47 @@ func parseStatus(out string) ([]domain.LocalChange, error) {
 	records := strings.Split(out, "\x00")
 	for i := 0; i < len(records); i++ {
 		record := records[i]
-		if record == "" {
-			continue
-		}
-		// The number of fields before the path, which may itself contain spaces.
-		fields := map[byte]int{'1': 8, '2': 9, 'u': 10, '?': 1}[record[0]]
-		if fields == 0 {
+		if record == "" || !strings.ContainsRune("12u?", rune(record[0])) {
 			continue // A header, or an ignored file.
 		}
-		parts := strings.SplitN(record, " ", fields+1)
-		if len(parts) != fields+1 {
-			return nil, errStatus
+		change, err := parseChange(record)
+		if err != nil {
+			return nil, err
 		}
-		change := domain.LocalChange{Path: strings.TrimSuffix(parts[fields], "/")}
-		switch record[0] {
-		case '?':
-			change.Status = domain.ChangeUntracked
-		case 'u':
-			change.Status = domain.ChangeConflicted
-		default:
-			if len(parts[1]) != 2 {
-				return nil, errStatus
-			}
-			change.Status, change.Staged = changeStatus(parts[1][0], parts[1][1]), parts[1][0] != '.'
-			if record[0] == '2' {
-				i++ // The next record is the old name.
+		if record[0] == '2' {
+			// The next record is the old name. A copy leaves the original alone.
+			i++
+			if change.Status == domain.ChangeRenamed && i < len(records) {
+				change.From = records[i]
 			}
 		}
 		changes = append(changes, change)
 	}
 	return changes, nil
+}
+
+func parseChange(record string) (domain.LocalChange, error) {
+	// The number of fields before the path, which may itself contain spaces.
+	fields := map[byte]int{'1': 8, '2': 9, 'u': 10, '?': 1}[record[0]]
+	parts := strings.SplitN(record, " ", fields+1)
+	if len(parts) != fields+1 {
+		return domain.LocalChange{}, errStatus
+	}
+	change := domain.LocalChange{Path: strings.TrimSuffix(parts[fields], "/")}
+	switch record[0] {
+	case '?':
+		change.Status = domain.ChangeUntracked
+	case 'u':
+		change.Status = domain.ChangeConflicted
+	default:
+		states := parts[1]
+		if len(states) != 2 {
+			return domain.LocalChange{}, errStatus
+		}
+		change.Status = changeStatus(states[0], states[1])
+		change.Staged = states[0] != '.'
+	}
+	return change, nil
 }
 
 // changeStatus combines the state in the index with the state in the working directory.

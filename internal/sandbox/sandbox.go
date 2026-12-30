@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -310,32 +311,8 @@ func (c *container) runStep(ctx context.Context, st step, dir string, req Reques
 	})
 	defer cancel()
 
-	// Declared variables come first, so that a project cannot override what follows.
-	args := []string{"exec", "--workdir", dir}
-	for name, value := range req.Inputs.Env {
-		args = append(args, "--env", name+"="+value)
-	}
-	for _, setting := range []string{
-		"CI=true", "NO_COLOR=1", "HOME=/home/node", "COREPACK_ENABLE_DOWNLOAD_PROMPT=0", "COREPACK_DEFAULT_TO_LATEST=0",
-		"NEXT_TELEMETRY_DISABLED=1", "NG_CLI_ANALYTICS=false",
-	} {
-		args = append(args, "--env", setting)
-	}
-	for _, setting := range cacheSettings(st.command) {
-		args = append(args, "--env", setting)
-	}
-	var secrets []string
-	for name := range req.InstallSecrets {
-		// Without a value, docker takes it from its own environment. Later steps get an
-		// empty one, because package managers reject a setting that names a missing variable.
-		if value, given := st.secrets[name]; given {
-			secrets = append(secrets, name+"="+value)
-			args = append(args, "--env", name)
-		} else {
-			args = append(args, "--env", name+"=")
-		}
-	}
-	args = append(args, c.name, "sh", "-c", st.command)
+	settings, secrets := stepEnvironment(st, req)
+	args := slices.Concat([]string{"exec", "--workdir", dir}, settings, []string{c.name, "sh", "-c", st.command})
 
 	lines := newLineWriter(func(line string) { req.Log(st.stage, line) }, req.InstallSecrets)
 	req.Log(st.stage, "$ "+st.command)
@@ -352,6 +329,33 @@ func (c *container) runStep(ctx context.Context, st step, dir string, req Reques
 		return sandboxError(ctx, "The sandbox stopped working.", err)
 	}
 	return stepError(st, exit.Code, lines.tail())
+}
+
+// stepEnvironment returns the --env arguments for a step, and the secrets that docker must
+// have in its own environment.
+func stepEnvironment(st step, req Request) (args, secrets []string) {
+	// Declared variables come first, so that a project cannot override what follows.
+	for name, value := range req.Inputs.Env {
+		args = append(args, "--env", name+"="+value)
+	}
+	fixed := []string{
+		"CI=true", "NO_COLOR=1", "HOME=/home/node", "COREPACK_ENABLE_DOWNLOAD_PROMPT=0", "COREPACK_DEFAULT_TO_LATEST=0",
+		"NEXT_TELEMETRY_DISABLED=1", "NG_CLI_ANALYTICS=false",
+	}
+	for _, setting := range slices.Concat(fixed, cacheSettings(st.command)) {
+		args = append(args, "--env", setting)
+	}
+	for name := range req.InstallSecrets {
+		// Without a value, docker takes it from its own environment. Later steps get an
+		// empty one, because package managers reject a setting that names a missing variable.
+		if value, given := st.secrets[name]; given {
+			secrets = append(secrets, name+"="+value)
+			args = append(args, "--env", name)
+		} else {
+			args = append(args, "--env", name+"=")
+		}
+	}
+	return args, secrets
 }
 
 func stepError(st step, code int, tail []string) error {
@@ -393,28 +397,36 @@ func (c *container) watchDisk(ctx context.Context, cacheTooLarge *bool) (context
 		defer close(done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		for first := true; ; first = false {
-			if !first {
-				select {
-				case <-watched.Done():
-					return
-				case <-ticker.C:
-				}
+		for {
+			if err := c.checkDisk(watched, cacheTooLarge); err != nil {
+				cancel(err)
 			}
-			if used, err := c.docker.diskUsage(watched, c.name); err == nil && used > c.limits.DiskBytes {
-				cancel(domain.Errorf(domain.CodeBuildFailed, "The build used more than %d GB of disk and was stopped.", c.limits.DiskBytes>>30))
-			}
-			used, err := c.cacheUsage(watched)
-			if err != nil || used <= c.limits.CacheBytes {
-				continue
-			}
-			*cacheTooLarge = true
-			if used > 2*c.limits.CacheBytes {
-				cancel(domain.Errorf(domain.CodeBuildFailed, "The build downloaded more than %d GB of packages and was stopped.", 2*c.limits.CacheBytes>>30))
+			select {
+			case <-watched.Done():
+				return
+			case <-ticker.C:
 			}
 		}
 	}()
 	return watched, func() { cancel(context.Canceled); <-done }
+}
+
+// checkDisk returns an error when the build has to stop. A measurement that fails is
+// skipped, because the next one follows soon.
+func (c *container) checkDisk(ctx context.Context, cacheTooLarge *bool) error {
+	used, err := c.docker.diskUsage(ctx, c.name)
+	if err == nil && used > c.limits.DiskBytes {
+		return domain.Errorf(domain.CodeBuildFailed, "The build used more than %d GB of disk and was stopped.", c.limits.DiskBytes>>30)
+	}
+	used, err = c.cacheUsage(ctx)
+	if err != nil || used <= c.limits.CacheBytes {
+		return nil
+	}
+	*cacheTooLarge = true
+	if used > 2*c.limits.CacheBytes {
+		return domain.Errorf(domain.CodeBuildFailed, "The build downloaded more than %d GB of packages and was stopped.", 2*c.limits.CacheBytes>>30)
+	}
+	return nil
 }
 
 func (c *container) copyOutput(ctx context.Context, project, output, into string) error {

@@ -52,64 +52,93 @@ func Inspect(dir string, spec Spec) (Result, error) {
 	}
 	defer root.Close()
 
-	var result Result
-	var files []domain.ArtifactFile
-	var leaks []string
-	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || name == "." {
-			return err
-		}
-		if omitted(name) {
-			result.Omitted = append(result.Omitted, name)
-			if entry.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		if !entry.Type().IsRegular() || !domain.ValidRelativePath(name) {
-			return domain.Errorf(domain.CodeArtifactInvalid, "The build output cannot be published: %s is not a regular file with a usable name.", name)
-		}
-		if private(name) {
-			leaks = append(leaks, name+" is a private file")
-			return nil
-		}
-		scanner, inlineMap := secrets.NewScanner(spec.Secrets), &finder{text: inlineSourceMap}
-		file, err := describe(root, name, scanner, inlineMap)
-		if err != nil {
-			return err
-		}
-		for _, kind := range scanner.Found() {
-			leaks = append(leaks, name+" contains "+kind)
-		}
-		if inlineMap.found && isCode(name) {
-			result.Warnings = append(result.Warnings, name+" contains a source map, so visitors can read your original source code.")
-		}
-		file.Immutable = HasContentHash(spec.Framework, name)
-		files = append(files, file)
-		return nil
-	})
-	if err != nil {
+	in := inspection{root: root, spec: spec}
+	if err := fs.WalkDir(root.FS(), ".", in.visit); err != nil {
 		return Result{}, err
 	}
-	if len(leaks) > 0 {
-		return Result{}, secretError(leaks)
+	if len(in.leaks) > 0 {
+		return Result{}, secretError(in.leaks)
 	}
-	if !slices.ContainsFunc(files, func(f domain.ArtifactFile) bool { return f.Path == EntryPage && f.Size > 0 }) {
+	if !slices.ContainsFunc(in.files, isEntryPage) {
 		return Result{}, &domain.Error{
 			Code: domain.CodeArtifactInvalid, Message: "The build output has no " + EntryPage + ", or it is empty.",
 			NextStep: "Check build.output in " + domain.ConfigFile + ".",
 		}
 	}
-	slices.SortFunc(files, func(a, b domain.ArtifactFile) int { return strings.Compare(a.Path, b.Path) })
-	result.Manifest = domain.ArtifactManifest{
-		SchemaVersion: 1, ProjectName: spec.ProjectName, CommitSHA: spec.Inputs.CommitSHA,
-		BuildFingerprint: spec.Inputs.Fingerprint(), CreatedAt: spec.CreatedAt.UTC(), Entry: EntryPage,
-		Files: files, TotalSize: domain.TotalSize(files), Checksum: domain.ArtifactChecksum(files),
+
+	manifest := newManifest(spec, in.files)
+	result := Result{Manifest: manifest, Omitted: in.omitted, Warnings: in.warnings}
+	return result, manifest.Validate().Err(domain.CodeArtifactInvalid, "The build artifact")
+}
+
+// inspection collects what is found while walking through the build output.
+type inspection struct {
+	root *os.Root
+	spec Spec
+
+	files    []domain.ArtifactFile
+	omitted  []string
+	warnings []string
+	leaks    []string
+}
+
+func (in *inspection) visit(name string, entry fs.DirEntry, err error) error {
+	if err != nil || name == "." {
+		return err
 	}
-	return result, result.Manifest.Validate().Err(domain.CodeArtifactInvalid, "The build artifact")
+	if omitted(name) {
+		in.omitted = append(in.omitted, name)
+		if entry.IsDir() {
+			return fs.SkipDir
+		}
+		return nil
+	}
+	if entry.IsDir() {
+		return nil
+	}
+	if !entry.Type().IsRegular() || !domain.ValidRelativePath(name) {
+		return domain.Errorf(domain.CodeArtifactInvalid, "The build output cannot be published: %s is not a regular file with a usable name.", name)
+	}
+	if private(name) {
+		in.leaks = append(in.leaks, name+" is a private file")
+		return nil
+	}
+	return in.addFile(name)
+}
+
+func (in *inspection) addFile(name string) error {
+	scanner := secrets.NewScanner(in.spec.Secrets)
+	sourceMap := &finder{text: inlineSourceMap}
+	file, err := describe(in.root, name, scanner, sourceMap)
+	if err != nil {
+		return err
+	}
+	for _, kind := range scanner.Found() {
+		in.leaks = append(in.leaks, name+" contains "+kind)
+	}
+	if sourceMap.found && isCode(name) {
+		in.warnings = append(in.warnings, name+" contains a source map, so visitors can read your original source code.")
+	}
+	file.Immutable = HasContentHash(in.spec.Framework, name)
+	in.files = append(in.files, file)
+	return nil
+}
+
+func isEntryPage(f domain.ArtifactFile) bool { return f.Path == EntryPage && f.Size > 0 }
+
+func newManifest(spec Spec, files []domain.ArtifactFile) domain.ArtifactManifest {
+	slices.SortFunc(files, func(a, b domain.ArtifactFile) int { return strings.Compare(a.Path, b.Path) })
+	return domain.ArtifactManifest{
+		SchemaVersion:    1,
+		ProjectName:      spec.ProjectName,
+		CommitSHA:        spec.Inputs.CommitSHA,
+		BuildFingerprint: spec.Inputs.Fingerprint(),
+		CreatedAt:        spec.CreatedAt.UTC(),
+		Entry:            EntryPage,
+		Files:            files,
+		TotalSize:        domain.TotalSize(files),
+		Checksum:         domain.ArtifactChecksum(files),
+	}
 }
 
 func secretError(leaks []string) error {

@@ -5,14 +5,18 @@ package bootstrap
 import (
 	"context"
 	"strings"
+	"time"
 
 	"getspin/internal/analyzer"
+	"getspin/internal/approval"
 	"getspin/internal/awscloud"
 	"getspin/internal/command"
 	"getspin/internal/domain"
 	"getspin/internal/engine"
+	"getspin/internal/pullrequest"
 	"getspin/internal/simulation"
 	"getspin/internal/source"
+	"getspin/internal/state"
 )
 
 // Values of GETSPIN_SIMULATE.
@@ -29,13 +33,18 @@ func scenarios() string {
 }
 
 // New returns the engine and the authority that records approvals for it. Project
-// analysis is always real, and so are the source and cloud login checks outside a simulation. Everything else fails, or is simulated when scenario is set.
-func New(scenario string) (engine.Engine, engine.ApprovalAuthority, error) {
+// analysis is always real. Outside a simulation, so are the source check, the cloud login
+// check and pull requests, and everything else fails. A simulation is recorded in the state
+// folder records, unless that is empty.
+func New(scenario, records string) (engine.Engine, engine.ApprovalAuthority, error) {
 	if scenario == "" {
+		checks := source.Git{Stream: command.Exec{}}
+		approvals := approval.New(time.Now, approval.RandomID)
 		return developmentEngine{
-			sourceStatus: sourceStatus{source.Git{Stream: command.Exec{}}},
+			sourceStatus: sourceStatus{checks},
 			cloudAuth:    cloudAuth{awscloud.Adapter()},
-		}, unfinishedApprovals{}, nil
+			Service:      pullrequest.New(command.Exec{}, checks, approvals, time.Now),
+		}, approvals, nil
 	}
 	source := &simulation.Source{Report: simulation.SampleReport()}
 	options := simulation.Options{Source: source}
@@ -55,14 +64,24 @@ func New(scenario string) (engine.Engine, engine.ApprovalAuthority, error) {
 	default:
 		return nil, nil, domain.Errorf(domain.CodeInvalidInput, "GETSPIN_SIMULATE must be one of: %s.", scenarios())
 	}
+	if records == "" {
+		simulated := simulation.New(options)
+		return simulatedEngine{simulated}, simulated.Approvals, nil
+	}
+	store, err := state.NewStore(records)
+	if err != nil {
+		return nil, nil, err
+	}
+	options.NewID = approval.RandomID
 	simulated := simulation.New(options)
-	return simulatedEngine{simulated}, simulated.Approvals, nil
+	return simulatedEngine{simulation.NewRecorder(simulated, store)}, simulated.Approvals, nil
 }
 
 type developmentEngine struct {
 	analyzer.Analyzer
 	sourceStatus
 	cloudAuth
+	*pullrequest.Service
 	unfinished
 }
 

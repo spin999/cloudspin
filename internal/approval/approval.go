@@ -1,8 +1,10 @@
-package simulation
+// Package approval records what the developer agreed to, for as long as getSpin runs.
+package approval
 
 import (
 	"context"
-	"fmt"
+	"crypto/rand"
+	"strings"
 	"sync"
 	"time"
 
@@ -10,23 +12,25 @@ import (
 	"getspin/internal/engine"
 )
 
-// Approvals implements engine.ApprovalAuthority in memory with the real rules.
-type Approvals struct {
-	now func() time.Time
+// Memory implements engine.ApprovalAuthority without saving anything, so another process
+// cannot see its requests.
+type Memory struct {
+	now   func() time.Time
+	newID func() string
 
 	mu        sync.Mutex
-	next      int
 	requests  map[domain.RequestID]domain.ApprovalRequest
 	approvals []domain.Approval
 }
 
-var _ engine.ApprovalAuthority = (*Approvals)(nil)
+var _ engine.ApprovalAuthority = (*Memory)(nil)
 
-func newApprovals(now func() time.Time) *Approvals {
-	return &Approvals{now: now, requests: map[domain.RequestID]domain.ApprovalRequest{}}
+// New returns an empty Memory. newID returns the part of an identifier after its prefix.
+func New(now func() time.Time, newID func() string) *Memory {
+	return &Memory{now: now, newID: newID, requests: map[domain.RequestID]domain.ApprovalRequest{}}
 }
 
-func (a *Approvals) Request(_ context.Context, projectRoot string, id domain.RequestID) (domain.ApprovalRequest, error) {
+func (a *Memory) Request(_ context.Context, projectRoot string, id domain.RequestID) (domain.ApprovalRequest, error) {
 	if err := engine.ValidateRoot(projectRoot); err != nil {
 		return domain.ApprovalRequest{}, err
 	}
@@ -35,7 +39,7 @@ func (a *Approvals) Request(_ context.Context, projectRoot string, id domain.Req
 	return a.request(id)
 }
 
-func (a *Approvals) request(id domain.RequestID) (domain.ApprovalRequest, error) {
+func (a *Memory) request(id domain.RequestID) (domain.ApprovalRequest, error) {
 	request, ok := a.requests[id]
 	if !ok {
 		return request, domain.Errorf(domain.CodeNotFound, "No approval request %s.", id)
@@ -43,7 +47,7 @@ func (a *Approvals) request(id domain.RequestID) (domain.ApprovalRequest, error)
 	return request, nil
 }
 
-func (a *Approvals) Approve(_ context.Context, projectRoot string, id domain.RequestID, method domain.ApprovalMethod) (domain.Approval, error) {
+func (a *Memory) Approve(_ context.Context, projectRoot string, id domain.RequestID, method domain.ApprovalMethod) (domain.Approval, error) {
 	if err := engine.ValidateRoot(projectRoot); err != nil {
 		return domain.Approval{}, err
 	}
@@ -55,16 +59,16 @@ func (a *Approvals) Approve(_ context.Context, projectRoot string, id domain.Req
 	}
 	now := a.now()
 	approval := domain.Approval{
-		ApprovalID: domain.ApprovalID("apr_" + a.suffix()), SubjectHash: request.SubjectHash, Method: method,
+		ApprovalID: domain.ApprovalID("apr_" + a.newID()), SubjectHash: request.SubjectHash, Method: method,
 		ApprovedAt: now, ExpiresAt: now.Add(domain.ApprovalLifetime),
 	}
 	a.approvals = append(a.approvals, approval)
 	return approval, nil
 }
 
-// consume uses up a valid approval of subject. Without one, it returns an error that
+// Use uses up a valid approval of subject. Without one, it returns an error that
 // carries a new request to show the developer.
-func (a *Approvals) consume(subject domain.Subject) error {
+func (a *Memory) Use(subject domain.Subject) error {
 	if err := subject.Validate().Err(domain.CodeInvalidInput, "The action"); err != nil {
 		return err
 	}
@@ -83,13 +87,11 @@ func (a *Approvals) consume(subject domain.Subject) error {
 		}
 	}
 	request := domain.ApprovalRequest{
-		RequestID: domain.RequestID("req_" + a.suffix()), Subject: subject, SubjectHash: hash, CreatedAt: now,
+		RequestID: domain.RequestID("req_" + a.newID()), Subject: subject, SubjectHash: hash, CreatedAt: now,
 	}
 	a.requests[request.RequestID] = request
 	return domain.NewApprovalError(reason, request)
 }
 
-func (a *Approvals) suffix() string {
-	a.next++
-	return fmt.Sprintf("%08d", a.next)
-}
+// RandomID returns an identifier that cannot be guessed.
+func RandomID() string { return strings.ToLower(rand.Text()) }

@@ -1,0 +1,11 @@
+{
+  "description": "Stops Claude from approving getSpin actions through the shell",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [{ "type": "command", "command": "getspin", "args": ["mcp", "guard"], "timeout": 10 }]
+      }
+    ]
+  }
+}

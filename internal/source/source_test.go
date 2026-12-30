@@ -159,7 +159,7 @@ func TestEveryKindOfChange(t *testing.T) {
 	want := []domain.LocalChange{
 		{Path: "modified", Status: domain.ChangeModified}, {Path: "both", Status: domain.ChangeModified, Staged: true},
 		{Path: "deleted", Status: domain.ChangeDeleted}, {Path: "staged-delete", Status: domain.ChangeDeleted, Staged: true},
-		{Path: "new name é", Status: domain.ChangeRenamed, Staged: true}, {Path: "added", Status: domain.ChangeAdded, Staged: true},
+		{Path: "new name é", From: "old name", Status: domain.ChangeRenamed, Staged: true}, {Path: "added", Status: domain.ChangeAdded, Staged: true},
 		{Path: "dir/un tracked", Status: domain.ChangeUntracked},
 	}
 	for _, w := range want {
