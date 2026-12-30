@@ -7,6 +7,17 @@ From code to cloud, in one conversation. getSpin builds an application in a sand
 - [Requirements](getspin-product-scope-requirements.md), including the two-person work split
 - [Architecture](docs/architecture.md) and coding rules
 - [Threat model](docs/threat-model.md)
+- [Releasing](docs/releasing.md)
+
+## Install
+
+There is no release yet, so build it from source for now: see [Develop](#develop). From the first release on, this installs getSpin on macOS and Linux:
+
+```bash
+curl -fsSL https://github.com/spin999/cloudspin/releases/latest/download/install.sh | sh
+```
+
+It checks the download, puts `getspin` in `~/.local/bin`, and needs no administrator rights.
 
 ## Dashboard
 
@@ -73,3 +84,7 @@ Both people review every change to these.
 After a deliberate contract change, run `make samples`.
 
 **Person A** can build the CLI and MCP server against `simulation.New()`. **Person B** can publish `testdata/artifact` and build the orchestrator against `simulation.Source`.
+
+## License
+
+[Apache License 2.0](LICENSE)
