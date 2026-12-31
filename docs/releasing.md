@@ -7,7 +7,7 @@ make dist VERSION=0.1.0      # try it: only writes to dist/
 make publish VERSION=0.1.0   # check, build, and create a draft on GitHub
 ```
 
-`make publish` stops unless you are on the newest commit of `main` without local changes, and runs `make check`. The draft is not public. Look at it on GitHub, then publish it there. That also creates the tag. A version with a suffix, such as `0.1.0-beta.1`, must be marked as a pre-release there, so that the installer does not take it as the newest.
+`make publish` stops unless you are on the newest commit of `main` without local changes, and runs `make check`. The draft is not public. Look at it on GitHub, then publish it there. That also creates the tag. A version with a suffix, such as `0.1.0-beta.1`, must be marked as a pre-release there, so that the installer does not take it as the newest. Afterwards, put its version in the install command of the README. From the first full release on, that command can use `releases/latest/download/install.sh` without a version.
 
 A release contains the program for macOS and Linux, on arm64 and amd64, with the licenses of everything in it, plus `install.sh` and `SHA256SUMS`.
 
