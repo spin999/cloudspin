@@ -259,7 +259,7 @@ func (r *runner) destroyCommand() *cobra.Command {
 }
 
 func (r *runner) mcpCommand() *cobra.Command {
-	pluginAPI := 0
+	pluginAPI, anyProject := 0, false
 	// These write only what the caller's protocol expects, so they do not use execute.
 	start := &cobra.Command{Use: "start", Short: "Start the local MCP server for this project", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		r.started = true
@@ -269,12 +269,17 @@ func (r *runner) mcpCommand() *cobra.Command {
 		}
 		// The client can close while a deployment runs.
 		defer s.finish(cmd.Context())
+		root := s.root
+		if anyProject {
+			root = ""
+		}
 		return mcpserver.Serve(cmd.Context(), mcpserver.Options{
-			Version: r.env.Version, Engine: s.engine, Approvals: s.approvals, Root: s.root, Simulated: r.env.Simulated, PluginAPI: pluginAPI,
+			Version: r.env.Version, Engine: s.engine, Approvals: s.approvals, Root: root, FindRoot: repositoryRoot, Simulated: r.env.Simulated, PluginAPI: pluginAPI,
 			Dashboard: r.dashboardForAgent(), Started: s.followed.add, Answers: s.Answers,
 		}, r.env.Stdin, writeCloser{r.env.Stdout})
 	}}
-	start.Flags().IntVar(&pluginAPI, "plugin-api", 0, "version that the Claude Code plugin needs")
+	start.Flags().IntVar(&pluginAPI, "plugin-api", 0, "version that the plugin needs")
+	start.Flags().BoolVar(&anyProject, "any-project", false, "let every call name its project, for AI tools that do not say which one is open")
 	guard := &cobra.Command{Use: "guard", Short: "Check a shell command for the Claude Code plugin", Hidden: true, Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 		r.started = true
 		return mcpserver.Guard(r.env.Stdin, r.env.Stdout)

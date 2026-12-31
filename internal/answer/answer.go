@@ -82,6 +82,7 @@ func (d Desk) address(planHash string, simulated bool) string {
 // never open.
 type Question struct {
 	listener net.Listener
+	ctx      context.Context
 	cancel   context.CancelFunc
 	working  sync.WaitGroup
 	what     string
@@ -102,7 +103,7 @@ func (d Desk) Ask(ctx context.Context, plan domain.DeploymentPlan, simulated boo
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, domain.ApprovalLifetime)
-	q := &Question{listener: listener, cancel: cancel, settle: settle, what: describe(plan, simulated)}
+	q := &Question{listener: listener, ctx: ctx, cancel: cancel, settle: settle, what: describe(plan, simulated)}
 	context.AfterFunc(ctx, func() { listener.Close() })
 	if d.Presence != nil {
 		q.working.Go(func() {
@@ -131,6 +132,12 @@ func describe(plan domain.DeploymentPlan, simulated bool) string {
 	}
 	return terminal.Clean(text)
 }
+
+// Answered reports whether the dashboard answered, or the question was closed.
+func (q *Question) Answered() bool { return q.answered.Load() }
+
+// Open reports whether the dashboard can still answer.
+func (q *Question) Open() bool { return !q.answered.Load() && q.ctx.Err() == nil }
 
 // Close ends the question. It returns false when the dashboard answered first, and then
 // settle has returned.

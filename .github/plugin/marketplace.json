@@ -1,0 +1,17 @@
+{
+  "name": "getspin",
+  "owner": {
+    "name": "getSpin"
+  },
+  "metadata": {
+    "description": "Deploy to your own cloud account with getSpin"
+  },
+  "plugins": [
+    {
+      "name": "getspin",
+      "description": "Build in a local sandbox and deploy to your own AWS account",
+      "version": "0.1.0",
+      "source": "./plugins/agents"
+    }
+  ]
+}

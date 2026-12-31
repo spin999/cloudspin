@@ -20,7 +20,7 @@ It ships as three interfaces over one core runtime:
 
 - A command-line interface (CLI), which works on its own.
 - A local Model Context Protocol (MCP) server.
-- A Claude Code plugin.
+- A Claude Code plugin, and one in the Agent Plugins format for other AI tools.
 
 ### How a deployment works
 
@@ -153,6 +153,8 @@ Cost estimates are part of the plan, not a separate tool.
 ### 4.3 Claude Code plugin
 
 The plugin bundles a manifest, skills, commands, optional agents and the MCP configuration. It teaches the agent the correct workflow and contains no deployment logic. It must declare which CLI versions it supports and stop with upgrade instructions on a mismatch.
+
+A second plugin, `plugins/agents`, uses the open Agent Plugins format for GitHub Copilot, VS Code, Codex, Cursor and Antigravity. It has the same skills. Its format cannot say which project is open, so the server runs with `--any-project`: every call names the project folder, and questions in the client show it. The format has no hooks, so nothing blocks an agent from running approval commands there.
 
 ### 4.4 Human approval
 
@@ -771,6 +773,7 @@ getspin/
 │   └── awscloud/  infrastructure/        # Planned: B2 to B4
 ├── .claude-plugin/           # Lets Claude Code install the plugin from this repository
 ├── plugins/claude-code/      # Claude Code plugin
+├── plugins/agents/           # Plugin for other AI tools
 ├── prototype/aws-release/    # Phase 0 AWS prototype; findings in docs/aws-prototype.md
 ├── testdata/                 # Samples both people build against
 └── docs/

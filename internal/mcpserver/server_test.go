@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -373,7 +374,9 @@ func TestGuard(t *testing.T) {
 func TestReportsWhatWasStarted(t *testing.T) {
 	var started []domain.DeploymentID
 	dev := &developer{answer: yes}
-	c := connect(t, "2025-11-25", dev, func(o *mcpserver.Options) { o.Started = func(id domain.DeploymentID) { started = append(started, id) } })
+	c := connect(t, "2025-11-25", dev, func(o *mcpserver.Options) {
+		o.Started = func(_ string, id domain.DeploymentID) { started = append(started, id) }
+	})
 	c.ok("start_deployment", c.plan())
 	if len(started) != 1 {
 		t.Errorf("got %v, want the deployment that was approved, once", started)
@@ -420,7 +423,7 @@ func TestAnsweringOnTheDashboard(t *testing.T) {
 		}}
 		c := connect(t, "2025-11-25", dev, func(o *mcpserver.Options) {
 			o.Answers, o.Simulated = desk, true
-			o.Started = func(id domain.DeploymentID) { started = append(started, id) }
+			o.Started = func(_ string, id domain.DeploymentID) { started = append(started, id) }
 		})
 		plan := c.plan()
 		if decision == answer.Cancel {
@@ -443,5 +446,71 @@ func TestAnsweringInTheClientEndsTheQuestionOnTheDashboard(t *testing.T) {
 	c.until(c.ok("start_deployment", c.plan())["deploymentId"], "SUCCEEDED")
 	if desk.Look(simulation.SamplePlan().Hash(), true).Waiting {
 		t.Error("the dashboard can still answer")
+	}
+}
+
+// Some clients cannot ask, and their agent calls again after the developer approved.
+func TestDashboardAnswersForAClientThatCannotAsk(t *testing.T) {
+	for _, decision := range []answer.Decision{answer.Approve, answer.Cancel} {
+		desk := newDesk(t)
+		c := connect(t, "", nil, func(o *mcpserver.Options) {
+			o.Answers, o.Simulated = desk, true
+			o.Dashboard = func(context.Context) string { return "http://127.0.0.1:7746/x" }
+		})
+		plan := c.plan()
+		for range 2 { // Asking again must not close the question.
+			if e := c.refused(domain.CodeApprovalRequired, "start_deployment", plan); !strings.Contains(fmt.Sprint(e), "http://127.0.0.1:7746/x") {
+				t.Errorf("the dashboard is not mentioned: %v", e)
+			}
+		}
+		press(t, desk, decision)
+		if decision == answer.Cancel {
+			c.refused(domain.CodeApprovalDeclined, "start_deployment", plan)
+			continue
+		}
+		c.until(c.ok("start_deployment", plan)["deploymentId"], "SUCCEEDED")
+	}
+}
+
+// seen remembers which project the engine was asked about.
+type seen struct {
+	engine.Engine
+	root *string
+}
+
+func (s seen) ListReleases(ctx context.Context, root string) ([]domain.Release, error) {
+	*s.root = root
+	return s.Engine.ListReleases(ctx, root)
+}
+
+func TestEveryCallNamesItsProject(t *testing.T) {
+	var asked string
+	dev := &developer{answer: yes}
+	c := connect(t, "", dev, func(o *mcpserver.Options) {
+		o.Root, o.FindRoot, o.Engine = "", func(dir string) string { return dir }, seen{o.Engine, &asked}
+	})
+	for tool, err := range c.session.Tools(t.Context(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		required, _ := tool.InputSchema.(map[string]any)["required"].([]any)
+		if !slices.Contains(required, any("projectDir")) {
+			t.Errorf("%s does not need a project", tool.Name)
+		}
+	}
+	dir := t.TempDir()
+	for _, wrong := range []string{"", "app", "../app", dir + "/missing"} {
+		c.refused(domain.CodeInvalidInput, "list_releases", map[string]any{"projectDir": wrong})
+	}
+	if _, failed := c.call("list_releases", nil); !failed || asked != "" {
+		t.Errorf("a call without a project reached %q", asked)
+	}
+	c.ok("list_releases", map[string]any{"projectDir": dir + "/"})
+	if asked != dir {
+		t.Errorf("asked about %q, want %q", asked, dir)
+	}
+	c.ok("open_pull_request", map[string]any{"projectDir": dir, "files": []string{"a"}, "commitMessage": "m", "title": "t"})
+	if !strings.Contains(dev.asked[0], "Project folder: "+dir) || !strings.Contains(dev.files[0], "Project folder: "+dir) {
+		t.Errorf("the developer does not see the project:\n%s", dev.asked[0])
 	}
 }

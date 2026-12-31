@@ -20,21 +20,26 @@ const (
 // them at the same time.
 type followed struct {
 	mu  sync.Mutex
-	ids []domain.DeploymentID
+	all []ownDeployment
 }
 
-func (f *followed) add(id domain.DeploymentID) {
+type ownDeployment struct {
+	root string
+	id   domain.DeploymentID
+}
+
+func (f *followed) add(root string, id domain.DeploymentID) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !slices.Contains(f.ids, id) {
-		f.ids = append(f.ids, id)
+	if d := (ownDeployment{root, id}); !slices.Contains(f.all, d) {
+		f.all = append(f.all, d)
 	}
 }
 
-func (f *followed) list() []domain.DeploymentID {
+func (f *followed) list() []ownDeployment {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.ids)
+	return slices.Clone(f.all)
 }
 
 // finish waits for work that the engine does in the background, because ending the
@@ -58,9 +63,9 @@ func (s *session) finish(ctx context.Context) {
 	s.info("getSpin finishes the running deployment before it ends. To end it at once, press Ctrl+C again, and run getspin unlock afterwards.")
 	ctx = context.WithoutCancel(ctx)
 	for {
-		for _, id := range s.followed.list() {
-			if status, err := s.engine.DeploymentStatus(ctx, s.root, id); err == nil && status.State == domain.StateAwaitingDecision {
-				_, _ = s.engine.ResolveBranchMove(ctx, s.root, id, engine.CancelDeployment)
+		for _, d := range s.followed.list() {
+			if status, err := s.engine.DeploymentStatus(ctx, d.root, d.id); err == nil && status.State == domain.StateAwaitingDecision {
+				_, _ = s.engine.ResolveBranchMove(ctx, d.root, d.id, engine.CancelDeployment)
 			}
 		}
 		select {

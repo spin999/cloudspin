@@ -9,7 +9,9 @@ Use the getSpin MCP tools. Do not use the AWS CLI, OpenTofu or `git push` to dep
 
 If the tools are missing, run `getspin --version`:
 - Not found: tell the developer that getSpin is not installed, and stop.
-- Found: ask them to check the server with `/mcp`, and stop.
+- Found: ask them to check that the getSpin MCP server is running, for example with `/mcp` in Claude Code, and stop.
+
+If the tools ask for `projectDir`, give the absolute path of the project folder that the developer has open. Never use another project unless they ask for it.
 
 ## Steps
 
@@ -31,5 +33,5 @@ If the tools are missing, run `getspin --version`:
 ## Approval
 
 - `APPROVAL_DECLINED`: stop and ask what they want instead. Do not call the tool again on your own.
-- `APPROVAL_REQUIRED`: ask the developer to run the `getspin approve` command from the message in their own terminal, then call the same tool again.
+- `APPROVAL_REQUIRED`: ask the developer to run the `getspin approve` command from the message in their own terminal, or to approve on the dashboard if the message offers it. Wait until they say that they did, then call the same tool again.
 - Never run approval commands, answer for the developer, or suggest turning approvals off.

@@ -21,7 +21,7 @@ import (
 	"getspin/internal/engine"
 )
 
-// PluginAPI is the version of the tools and rules that the Claude Code plugin relies on.
+// PluginAPI is the version of the tools and rules that the plugins rely on.
 // Raise it when an older plugin would no longer work.
 const PluginAPI = 1
 
@@ -31,8 +31,10 @@ type Options struct {
 	Engine  engine.Engine
 	// Approvals is used only for answers of the developer. No tool exposes it.
 	Approvals engine.ApprovalAuthority
-	// Root is the only project that the tools can act on.
+	// Root is the only project that the tools can act on. When it is empty, every call names
+	// its project, and FindRoot returns the repository that contains the named folder.
 	Root      string
+	FindRoot  func(dir string) string
 	Simulated bool
 	// PluginAPI is what the plugin that started the server needs, or 0 without a plugin.
 	PluginAPI int
@@ -40,7 +42,7 @@ type Options struct {
 	// may be nil.
 	Dashboard func(ctx context.Context) string
 	// Started is told about every deployment that a tool started. It may be nil.
-	Started func(domain.DeploymentID)
+	Started func(root string, id domain.DeploymentID)
 	// Answers lets the dashboard answer for a plan. It may be nil.
 	Answers *answer.Desk
 }
@@ -52,7 +54,7 @@ type server struct {
 	details string
 
 	mu sync.Mutex
-	// elsewhere holds what the dashboard may answer, by the hash of the subject.
+	// elsewhere holds what the dashboard may answer, by the call that waits for it.
 	elsewhere map[string]*elsewhere
 }
 
@@ -75,16 +77,19 @@ func New(o Options, details string) *mcp.Server { return newServer(o, details).m
 func newServer(o Options, details string) *server {
 	s := &server{Options: o, details: details, elsewhere: map[string]*elsewhere{}}
 	text := instructions
+	if o.Root == "" {
+		text += anyProject
+	}
 	if o.Simulated {
 		text = "SIMULATION: nothing is built, pushed or deployed, and results are samples. Always tell the developer this.\n\n" + text
 	}
 	compatible := o.PluginAPI == 0 || o.PluginAPI == PluginAPI
 	if !compatible {
-		outdated, fix := "the getSpin plugin", "update the plugin with /plugin"
+		outdated, fix := "the getSpin plugin", "update the plugin"
 		if o.PluginAPI > PluginAPI {
 			outdated, fix = "the getspin command", "install the newest getspin"
 		}
-		text = fmt.Sprintf("getSpin is not available: %s is too old for the other part. Tell the developer to %s, then restart Claude Code. Do not try to deploy in another way.", outdated, fix)
+		text = fmt.Sprintf("getSpin is not available: %s is too old for the other part. Tell the developer to %s, then restart this AI tool. Do not try to deploy in another way.", outdated, fix)
 	}
 	s.mcp = mcp.NewServer(&mcp.Implementation{Name: "getspin", Title: "getSpin", Version: o.Version}, &mcp.ServerOptions{
 		Instructions: text, Capabilities: &mcp.ServerCapabilities{},
@@ -113,7 +118,7 @@ func Serve(ctx context.Context, o Options, in io.ReadCloser, out io.WriteCloser)
 
 // add registers one tool. Its access comes from engine.Operations, so that the hints for
 // the client cannot differ from the contract.
-func add[In, Out any](s *server, name, description string, run func(ctx context.Context, in In) (Out, error)) {
+func add[In, Out any](s *server, name, description string, run func(ctx context.Context, root string, in In) (Out, error)) {
 	access := accessOf(name)
 	if s.Simulated {
 		description = "SIMULATION. " + description
@@ -121,8 +126,16 @@ func add[In, Out any](s *server, name, description string, run func(ctx context.
 	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{
 		ReadOnlyHint: access == engine.AccessRead, DestructiveHint: new(access == engine.AccessDestructive),
 	}}
+	if s.Root == "" {
+		tool.InputSchema = withProjectDir[In]()
+	}
 	mcp.AddTool(s.mcp, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
-		return withApproval(ctx, s, req, func(ctx context.Context) (Out, error) { return run(ctx, in) })
+		c, err := s.newCall(req, in)
+		if err != nil {
+			var none Out
+			return nil, none, visible(err)
+		}
+		return withApproval(ctx, s, c, func(ctx context.Context) (Out, error) { return run(ctx, c.root, in) })
 	})
 }
 
