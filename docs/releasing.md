@@ -16,7 +16,8 @@ A release contains the program for macOS and Linux, on arm64 and amd64, with the
 - `make check-sandbox`. It needs Docker.
 - `make check-aws`. It creates and deletes real resources, which can cost money.
 - Deploy a small site through Claude Code, and approve it once in Claude and once on the dashboard.
-- Raise `version` in `plugins/claude-code/.claude-plugin/plugin.json` when the plugin changed.
+- When a plugin changed, raise `version` in `plugins/claude-code/.claude-plugin/plugin.json`, `plugins/agents/plugin.json` and `.github/plugin/marketplace.json`.
+- Try `plugins/agents` in the tools that its README names.
 
 ## Not done yet
 

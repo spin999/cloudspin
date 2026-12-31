@@ -1,0 +1,20 @@
+{
+  "name": "getspin",
+  "interface": {
+    "displayName": "getSpin"
+  },
+  "plugins": [
+    {
+      "name": "getspin",
+      "source": {
+        "source": "local",
+        "path": "./plugins/agents"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

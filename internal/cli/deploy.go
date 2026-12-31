@@ -147,7 +147,7 @@ func (d *deployment) deployPlan(ctx context.Context, planID domain.PlanID) (stat
 // follow polls until the deployment finishes or reaches one of the given stages. An
 // unsuccessful outcome is returned as an error.
 func (s *session) follow(ctx context.Context, id domain.DeploymentID, until ...domain.State) (domain.DeploymentStatus, error) {
-	s.followed.add(id)
+	s.followed.add(s.root, id)
 	s.showDashboard(ctx)
 	var shown domain.State
 	for {

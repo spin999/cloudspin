@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -10,6 +11,7 @@ import (
 
 	"getspin/internal/domain"
 	"getspin/internal/present"
+	"getspin/internal/terminal"
 )
 
 // The names of the only field in each question.
@@ -21,40 +23,64 @@ const (
 // withApproval runs a tool. When it needs approval, the result asks the client to show
 // the request to the developer. The client then repeats the call with the answer, which
 // is not among the arguments that the agent writes.
-func withApproval[Out any](ctx context.Context, s *server, req *mcp.CallToolRequest, run func(context.Context) (Out, error)) (*mcp.CallToolResult, Out, error) {
+//
+// A client that cannot ask gets an error that names the other ways to approve, and the
+// agent repeats the call afterwards.
+func withApproval[Out any](ctx context.Context, s *server, c call, run func(context.Context) (Out, error)) (*mcp.CallToolResult, Out, error) {
 	var none Out
-	for id, response := range req.Params.InputResponses {
-		answer, ok := response.(*mcp.ElicitResult)
-		if !ok {
-			continue
-		}
-		if out, err, answered := answeredElsewhere[Out](ctx, s, domain.RequestID(id)); answered {
-			if err != nil {
-				return nil, none, visible(err)
-			}
-			return nil, out, nil
-		}
-		if err := s.record(ctx, domain.RequestID(id), answer); err != nil {
-			return nil, none, visible(err)
-		}
-	}
-	out, err := run(ctx)
-	request, pending := domain.PendingApproval(err)
-	if !pending {
+	responses := c.req.Params.InputResponses
+	if out, err, answered := answeredElsewhere[Out](s, c, len(responses) > 0); answered {
 		if err != nil {
 			return nil, none, visible(err)
 		}
 		return nil, out, nil
 	}
-	if !canAsk(req) {
-		return nil, none, visible(err) // It names the command to approve with.
+	for id, response := range responses {
+		if answer, ok := response.(*mcp.ElicitResult); ok {
+			if err := s.record(ctx, c.root, domain.RequestID(id), answer); err != nil {
+				return nil, none, visible(err)
+			}
+		}
 	}
-	ask, err := s.question(ctx, request)
+	out, err := run(ctx)
+	request, pending := domain.PendingApproval(err)
+	if !pending {
+		// The dashboard can have answered in the meantime. Otherwise it no longer may.
+		if first, firstErr, answered := answeredElsewhere[Out](s, c, true); answered && err != nil {
+			out, err = first, firstErr
+		}
+		if err != nil {
+			return nil, none, visible(err)
+		}
+		return nil, out, nil
+	}
+	if !canAsk(c.req) {
+		return nil, none, visible(s.otherWays(ctx, c, err, askElsewhere(ctx, s, c, request, run)))
+	}
+	ask, err := s.question(ctx, c.root, request)
 	if err != nil {
 		return nil, none, visible(err)
 	}
-	askElsewhere(ctx, s, request, run)
+	askElsewhere(ctx, s, c, request, run)
 	return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{string(request.RequestID): ask}}, none, nil
+}
+
+// otherWays completes an error that already names the command to approve with.
+func (s *server) otherWays(ctx context.Context, c call, err error, onDashboard bool) error {
+	var known *domain.Error
+	if !errors.As(err, &known) {
+		return err
+	}
+	more := *known
+	if s.Root == "" {
+		more.NextStep += "\nThe command must run in " + terminal.Clean(c.root) + "."
+	}
+	if onDashboard && s.Dashboard != nil {
+		if address := s.Dashboard(ctx); address != "" {
+			more.NextStep += "\nIf this computer can confirm that it is them, they can also approve on the dashboard: " + address
+		}
+	}
+	return &more
 }
 
 func canAsk(req *mcp.CallToolRequest) bool {
@@ -67,14 +93,18 @@ func canAsk(req *mcp.CallToolRequest) bool {
 //
 // Claude Code shows only the first three lines of the message, and one line below the
 // field. So the message starts with a summary, and the field says where all of it is.
-func (s *server) question(ctx context.Context, request domain.ApprovalRequest) (*mcp.ElicitParams, error) {
-	full, err := present.Request(ctx, s.Engine, s.Root, request)
+func (s *server) question(ctx context.Context, root string, request domain.ApprovalRequest) (*mcp.ElicitParams, error) {
+	full, err := present.Request(ctx, s.Engine, root, request)
 	if err != nil {
 		return nil, err
 	}
-	summary, err := present.Summary(ctx, s.Engine, s.Root, request)
+	summary, err := present.Summary(ctx, s.Engine, root, request)
 	if err != nil {
 		return nil, err
+	}
+	if s.Root == "" {
+		folder := "\nProject folder: " + terminal.Clean(root)
+		summary, full = summary+folder, full+"\n"+folder
 	}
 	if s.Simulated {
 		summary, full = "SIMULATION, nothing real happens. "+summary, "SIMULATION: nothing real will happen.\n\n"+full
@@ -97,8 +127,8 @@ func (s *server) question(ctx context.Context, request domain.ApprovalRequest) (
 }
 
 // record saves the developer's answer, or returns an error if it is not a yes.
-func (s *server) record(ctx context.Context, id domain.RequestID, answer *mcp.ElicitResult) error {
-	request, err := s.Approvals.Request(ctx, s.Root, id)
+func (s *server) record(ctx context.Context, root string, id domain.RequestID, answer *mcp.ElicitResult) error {
+	request, err := s.Approvals.Request(ctx, root, id)
 	if err != nil {
 		return err
 	}
@@ -111,6 +141,6 @@ func (s *server) record(ctx context.Context, id domain.RequestID, answer *mcp.El
 	if !agreed {
 		return declined()
 	}
-	_, err = s.Approvals.Approve(ctx, s.Root, id, domain.ApprovedInClient)
+	_, err = s.Approvals.Approve(ctx, root, id, domain.ApprovedInClient)
 	return err
 }

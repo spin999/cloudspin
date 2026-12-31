@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "getspin": {
+      "type": "stdio",
+      "command": "getspin",
+      "args": [
+        "mcp",
+        "start",
+        "--plugin-api",
+        "1",
+        "--any-project"
+      ]
+    }
+  }
+}

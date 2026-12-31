@@ -24,20 +24,25 @@ func declined() error {
 	}
 }
 
-func askElsewhere[Out any](ctx context.Context, s *server, request domain.ApprovalRequest, run func(context.Context) (Out, error)) {
+// askElsewhere lets the dashboard answer too, and reports whether it can.
+func askElsewhere[Out any](ctx context.Context, s *server, c call, request domain.ApprovalRequest, run func(context.Context) (Out, error)) bool {
 	subject, isPlan := request.Subject.(domain.DeploySubject)
 	if s.Answers == nil || !isPlan {
-		return
+		return false
 	}
-	plan, err := s.Engine.Plan(ctx, s.Root, subject.PlanID)
+	plan, err := s.Engine.Plan(ctx, c.root, subject.PlanID)
 	if err != nil {
-		return
+		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if before := s.elsewhere[request.SubjectHash]; before != nil {
-		before.question.Close() // The client gave up on that question.
-		delete(s.elsewhere, request.SubjectHash)
+	if before := s.elsewhere[c.key]; before != nil {
+		// The developer may be confirming it right now, and the next call gets an answer.
+		if before.question.Open() || before.question.Answered() {
+			return true
+		}
+		before.question.Close()
+		delete(s.elsewhere, c.key)
 	}
 	// The call ends before the developer answers.
 	ctx = context.WithoutCancel(ctx)
@@ -47,7 +52,7 @@ func askElsewhere[Out any](ctx context.Context, s *server, request domain.Approv
 			e.err = declined()
 			return nil
 		}
-		if _, e.err = s.Approvals.Approve(ctx, s.Root, request.RequestID, domain.ApprovedOnDashboard); e.err != nil {
+		if _, e.err = s.Approvals.Approve(ctx, c.root, request.RequestID, domain.ApprovedOnDashboard); e.err != nil {
 			return e.err
 		}
 		var out Out
@@ -56,24 +61,24 @@ func askElsewhere[Out any](ctx context.Context, s *server, request domain.Approv
 		return e.err
 	})
 	if err != nil {
-		return // The client still asks.
+		return false
 	}
 	e.question = question
-	s.elsewhere[request.SubjectHash] = e
+	s.elsewhere[c.key] = e
+	return true
 }
 
-// answeredElsewhere returns the result of a request that the dashboard answered before
-// the client did. Otherwise, the dashboard can no longer answer it.
-func answeredElsewhere[Out any](ctx context.Context, s *server, id domain.RequestID) (out Out, err error, answered bool) {
-	request, err := s.Approvals.Request(ctx, s.Root, id)
-	if err != nil {
-		return out, nil, false // record reports it.
-	}
+// answeredElsewhere returns the result of a call that the dashboard answered first. With
+// end, the dashboard can no longer answer afterwards.
+func answeredElsewhere[Out any](s *server, c call, end bool) (out Out, err error, answered bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e := s.elsewhere[request.SubjectHash]
-	delete(s.elsewhere, request.SubjectHash)
-	if e == nil || e.question.Close() {
+	e := s.elsewhere[c.key]
+	if e == nil || !end && !e.question.Answered() {
+		return out, nil, false
+	}
+	delete(s.elsewhere, c.key)
+	if e.question.Close() {
 		return out, nil, false
 	}
 	out, _ = e.out.(Out)

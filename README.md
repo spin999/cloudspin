@@ -2,7 +2,7 @@
 
 From code to cloud, in one conversation. getSpin builds an application in a sandbox on your machine and deploys it to your own cloud account.
 
-**Status:** Early development. `getspin setup`, `getspin doctor`, `getspin init` and project analysis work. `getspin deploy` checks your local changes against the deployment branch, can open and merge a pull request for them on GitHub, builds the newest commit in the sandbox, shows a plan, and after your approval creates the AWS resources and publishes the site. `rollback`, `destroy`, `unlock` and `state` also work on real resources, which can cost money. The [Claude Code plugin](plugins/claude-code/README.md) and its MCP server offer the same, except `unlock` and `state`.
+**Status:** Early development. `getspin setup`, `getspin doctor`, `getspin init` and project analysis work. `getspin deploy` checks your local changes against the deployment branch, can open and merge a pull request for them on GitHub, builds the newest commit in the sandbox, shows a plan, and after your approval creates the AWS resources and publishes the site. `rollback`, `destroy`, `unlock` and `state` also work on real resources, which can cost money. The [Claude Code plugin](plugins/claude-code/README.md) and its MCP server offer the same, except `unlock` and `state`. A [second plugin](plugins/agents/README.md) is for other AI tools.
 
 - [Requirements](getspin-product-scope-requirements.md), including the two-person work split
 - [Architecture](docs/architecture.md) and coding rules
