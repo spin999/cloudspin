@@ -11,10 +11,10 @@ From code to cloud, in one conversation. getSpin builds an application in a sand
 
 ## Install
 
-There is no release yet, so build it from source for now: see [Develop](#develop). From the first release on, this installs getSpin on macOS and Linux:
+The first beta is out. This installs it on macOS or Linux, and on Windows inside WSL:
 
 ```bash
-curl -fsSL https://github.com/spin999/cloudspin/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/spin999/cloudspin/releases/download/v0.1.0-beta.1/install.sh | GETSPIN_VERSION=0.1.0-beta.1 sh
 ```
 
 It checks the download, puts `getspin` in `~/.local/bin`, and needs no administrator rights.
