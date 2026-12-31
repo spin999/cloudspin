@@ -11,13 +11,13 @@ From code to cloud, in one conversation. getSpin builds an application in a sand
 
 ## Install
 
-The first beta is out. This installs it on macOS or Linux, and on Windows inside WSL:
+This installs the newest beta on macOS or Linux, and on Windows inside WSL:
 
 ```bash
-curl -fsSL https://github.com/spin999/cloudspin/releases/download/v0.1.0-beta.1/install.sh | GETSPIN_VERSION=0.1.0-beta.1 sh
+curl -fsSL https://github.com/spin999/cloudspin/releases/download/v0.1.0-beta.2/install.sh | GETSPIN_VERSION=0.1.0-beta.2 sh
 ```
 
-It checks the download, puts `getspin` in `~/.local/bin`, and needs no administrator rights.
+It checks the signature of the download, puts `getspin` in `~/.local/bin`, and needs no administrator rights.
 
 ## Dashboard
 
