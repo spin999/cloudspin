@@ -2,6 +2,7 @@
 # Builds getSpin for every supported computer, and publishes it as a draft on GitHub.
 #
 #   scripts/release.sh build 0.1.0      writes the downloads to dist/
+#   scripts/release.sh sign 0.1.0       signs what is in dist/
 #   scripts/release.sh publish 0.1.0    also checks everything and creates the draft
 #
 # See docs/releasing.md.
@@ -10,6 +11,9 @@ cd "$(dirname "$0")/.."
 
 readonly TARGETS="darwin/arm64 darwin/amd64 linux/arm64 linux/amd64"
 readonly REPOSITORY="spin999/cloudspin"
+# Who may sign, for ssh-keygen. The private key stays with the person who releases.
+readonly SIGNERS="release-signers"
+readonly KEY="${GETSPIN_SIGNING_KEY:-$HOME/.getspin-signing/key}"
 export COPYFILE_DISABLE=1 # Keeps macOS attributes out of the archives.
 
 fail() { echo "Error: $*" >&2; exit 1; }
@@ -78,8 +82,24 @@ build() {
   fi
 }
 
+can_sign() {
+  [ -f "$SIGNERS" ] || fail "$SIGNERS is missing. See docs/releasing.md."
+  [ -f "$KEY" ] || fail "the signing key $KEY is missing. See docs/releasing.md."
+}
+
+# sign signs the checksums, and tells the installer whose signature to accept.
+sign() {
+  can_sign
+  rm -f dist/SHA256SUMS.sig
+  ssh-keygen -Y sign -f "$KEY" -n getspin-release dist/SHA256SUMS
+  ssh-keygen -Y verify -f "$SIGNERS" -I releases@getspin -n getspin-release -s dist/SHA256SUMS.sig < dist/SHA256SUMS ||
+    fail "$KEY is not the key in $SIGNERS"
+  sed "s|@SIGNERS@|$(cat "$SIGNERS")|" install.sh > dist/install.sh
+}
+
 # ready refuses to publish anything that is not exactly what is on GitHub.
 ready() {
+  can_sign
   [ -z "$(git status --porcelain)" ] || fail "there are uncommitted changes"
   git fetch --quiet origin main
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "check out the newest commit of main first"
@@ -90,6 +110,7 @@ publish() {
   ready
   make check
   build
+  sign
   gh release create "v$VERSION" dist/* --repo "$REPOSITORY" --target "$(git rev-parse HEAD)" \
     --title "getSpin $VERSION" --generate-notes --draft
   echo "The draft is ready. Check it on GitHub, then publish it there."
@@ -99,6 +120,7 @@ readonly VERSION=${2:-}
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || fail "give a version, such as 0.1.0"
 case ${1:-} in
   build) build ;;
+  sign) sign ;;
   publish) publish ;;
-  *) fail "use build or publish" ;;
+  *) fail "use build, sign or publish" ;;
 esac
