@@ -1,6 +1,6 @@
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
-.PHONY: dist publish build check check-sandbox check-aws samples dashboard-preview
+.PHONY: dist sign publish build check check-sandbox check-aws samples dashboard-preview
 
 build:
 	go build -trimpath -o bin/getspin ./cmd/getspin
@@ -9,7 +9,11 @@ build:
 dist:
 	scripts/release.sh build "$(VERSION)"
 
-# Checks and builds a release, and creates a draft of it on GitHub. See docs/releasing.md.
+# Signs what is in dist/, to try the signing key.
+sign:
+	scripts/release.sh sign "$(VERSION)"
+
+# Checks, builds and signs a release, and creates a draft of it on GitHub. See docs/releasing.md.
 publish:
 	scripts/release.sh publish "$(VERSION)"
 

@@ -938,7 +938,7 @@ Possible later capabilities include remote shared state, shared projects, SSO, r
 | No pushes trigger a deployment | Follows from removing external CI/CD | Each deployment must be started by the developer |
 | Releases switch through a pointer | Atomic publishing and fast rollback | Adds a CloudFront Function and KeyValueStore |
 | Apache License 2.0 | Companies can use it freely, and it includes a patent license | Others may build closed products on it |
-| Releases are built on a developer's machine | No external CI/CD | One person must run it; signatures are still to be added |
+| Releases are built on a developer's machine | No external CI/CD | One person must run it and keep the signing key |
 | Answering from the dashboard (4.6) | The developer can approve where they see the plan | A new approval method, and proof that a person approved |
 | AWS static hosting only in the MVP | One complete, reliable workflow first | GCP and Azure users wait |
 
